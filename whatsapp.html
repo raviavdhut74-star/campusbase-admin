@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="mr"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>Automation · CampusBase Admin</title><link rel="icon" type="image/png" href="logo.png"><link rel="stylesheet" href="admin.css">
+</head><body>
+<script type="module">
+import { boot, sb, h, fn, toast, ago, fmtDate, ic } from "./shell.js";
+const view = await boot("whatsapp", "WhatsApp & Email Automation", "Repeat interval, templates ani delivery queue — code na badalta.");
+
+const { data: rows } = await sb.from("app_settings").select("key,value");
+const S = Object.fromEntries((rows || []).map((r) => [r.key, r.value]));
+const save = async (obj) => {
+  const { error } = await sb.from("app_settings").upsert(Object.entries(obj).map(([key, value]) => ({ key, value, updated_at: new Date().toISOString() })));
+  if (error) { toast(error.message); return false; } Object.assign(S, obj); return true;
+};
+let templates = [];
+
+// ===================== 0. 24/7 Autonomous AI Mode & Direct Number/Email Sender =====================
+const autoBot = h("input", { type: "checkbox", checked: S.autonomous_bot !== false });
+const dPhone = h("input", { type: "tel", inputmode: "numeric", placeholder: "91XXXXXXXXXX or 10-digit number" });
+const dEmail = h("input", { type: "email", placeholder: "student@email.com (optional)" });
+const dSubj = h("input", { placeholder: "Email subject (optional)", value: "CampusBase Update" });
+const dMsg = h("textarea", { rows: 3, placeholder: "Direct WhatsApp ani Email message lihaa…" });
+
+view.append(h("div", { class: "panel" }, h("h2", null, ic("wa"), "24/7 Autonomous AI & Direct Messenger"),
+  h("div", { class: "row", style: "margin-bottom:12px" },
+    h("label", { class: "switch", style: "margin:0" }, autoBot, h("i")),
+    h("b", null, "24/7 Autonomous AI Replies (Admin offline asel tari chatbot auto-reply + Razorpay payment verify karel)"),
+    h("button", { class: "btn sm", onclick: async () => { if (await save({ autonomous_bot: autoBot.checked })) toast("Autonomous AI mode saved ✓"); } }, "Save")),
+  h("div", { class: "f2" },
+    h("div", null, h("label", null, "Mobile Number (WhatsApp)"), dPhone),
+    h("div", null, h("label", null, "Email Address"), dEmail),
+    h("div", null, h("label", null, "Email Subject"), dSubj)),
+  h("label", null, "Message"), dMsg,
+  h("div", { class: "row", style: "margin-top:12px" },
+    h("button", { class: "btn", onclick: async (e) => {
+      const ph = dPhone.value.replace(/\D/g, ""), em = dEmail.value.trim(), msg = dMsg.value.trim();
+      if (!msg) return toast("Message lihaa");
+      if (!ph && !em) return toast("Mobile number kinva Email taka");
+      e.target.disabled = true;
+      try {
+        const res = await fn("admin-command", { action: "execute", text: "Direct send from Admin UI", plan: [{ name: "send_direct_message", args: { phone: ph, email: em, subject: dSubj.value.trim(), message: msg } }] });
+        const r = res.results[0];
+        if (r.error) throw new Error(r.error);
+        toast("Message sent / queued ✓");
+        if (r.result?.wa_link) open(r.result.wa_link, "_blank", "noopener");
+        dMsg.value = ""; loadQueue();
+      } catch (err) { toast(err.message); }
+      e.target.disabled = false;
+    } }, "🚀 Send Direct WhatsApp & Email"))));
+
+// ===================== 1. scheduler =====================
+const en = h("input", { type: "checkbox", checked: S.wa_enabled === true });
+let days = Number(S.wa_interval_days) || 3;
+const custom = h("input", { type: "number", min: 1, max: 30, value: days, style: "width:90px", "aria-label": "Custom days", oninput: () => { days = Math.min(30, Math.max(1, +custom.value || 1)); drawSeg(); } });
+const seg = h("div", { class: "seg", role: "group", "aria-label": "Repeat every N days" });
+const drawSeg = () => seg.replaceChildren(...[1, 2, 3, 4, 5, 7].map((d) => h("button", { class: d === days ? "on" : "", onclick: () => { days = d; custom.value = d; drawSeg(); } }, d + "d")));
+drawSeg();
+const hour = h("select", { "aria-label": "Send hour" }, Array.from({ length: 24 }, (_, i) => new Option(`${i % 12 || 12}:00 ${i < 12 ? "AM" : "PM"} IST`, i)));
+hour.value = S.wa_send_hour_ist ?? 18;
+const aud = h("select", null, [["all", "All students"], ["premium", "Premium students"], ["free", "Free students"], ["expiring", "Premium expiring in 7 days"], ["inactive", "Inactive 14+ days"]].map(([v, l]) => new Option(l, v)));
+aud.value = S.wa_audience || "all";
+const chW = h("input", { type: "checkbox", checked: (S.campaign_channels || []).includes("whatsapp") });
+const chE = h("input", { type: "checkbox", checked: (S.campaign_channels || []).includes("email") });
+const tplSel = h("select", { "aria-label": "Template" });
+const status = h("p", { class: "hint" });
+
+function drawStatus() {
+  const next = S.wa_last_run ? new Date(new Date(S.wa_last_run).getTime() + (Number(S.wa_interval_days) || 3) * 86400000) : null;
+  status.textContent = `Last run: ${S.wa_last_run ? ago(S.wa_last_run) : "never"} · Next due: ${S.wa_enabled ? fmtDate(next || new Date()) : "paused (OFF)"}`;
+}
+drawStatus();
+
+const sched = h("div", { class: "panel" }, h("h2", null, ic("wa"), "Auto-scheduler"),
+  h("div", { class: "row" }, h("label", { class: "switch", style: "margin:0" }, en, h("i"), h("span", { class: "sr", style: "position:absolute;left:-9999px" }, "Enable")), h("b", null, "Repeat campaign automatically")),
+  h("label", null, "Repeat every"), h("div", { class: "row" }, seg, custom, h("span", { class: "mu" }, "days")),
+  h("div", { class: "f2" },
+    h("div", null, h("label", null, "Send time"), hour), h("div", null, h("label", null, "Audience"), aud), h("div", null, h("label", null, "Template"), tplSel)),
+  h("label", null, "Channels"), h("div", { class: "row" },
+    h("label", { style: "margin:0;display:flex;gap:7px;align-items:center;color:var(--tx)" }, chW, "WhatsApp"),
+    h("label", { style: "margin:0;display:flex;gap:7px;align-items:center;color:var(--tx)" }, chE, "Email")),
+  h("p", { class: "hint" }, "WhatsApp fakt tya students na jatat jyani opt-in kele ahe. Scheduler dar tasala check karto; interval badalla ki pudhchya run pasun lagu."),
+  h("div", { class: "row", style: "margin-top:14px" },
+    h("button", { class: "btn", onclick: async () => {
+      const ch = [chW.checked && "whatsapp", chE.checked && "email"].filter(Boolean);
+      if (!ch.length) return toast("Kamit kami ek channel nivda");
+      if (en.checked && !tplSel.value) return toast("Adhi template nivda");
+      if (await save({ wa_enabled: en.checked, wa_interval_days: days, wa_send_hour_ist: +hour.value, wa_audience: aud.value, campaign_channels: ch, wa_template_id: tplSel.value || null })) { toast("Saved ✓ — ata repeat " + days + " divsanni"); drawStatus(); }
+    } }, "Save schedule"),
+    h("button", { class: "btn ghost", onclick: async (e) => {
+      if (!tplSel.value) return toast("Adhi template nivda & Save kara");
+      if (!confirm("Ata lagech ya audience la campaign queue karaycha?")) return;
+      e.target.disabled = true;
+      try { const r = await fn("automation-runner", { action: "campaign_now" }); toast("Queued: " + JSON.stringify(r.campaign)); loadQueue(); } catch (err) { toast(err.message); }
+      e.target.disabled = false;
+    } }, "Run campaign now")),
+  status);
+view.append(sched);
+
+// ===================== 2. templates =====================
+const tSel = h("select", { "aria-label": "Edit template" }), tName = h("input", { maxlength: 80, placeholder: "Template cha naav" });
+const tKind = h("select", null, [["new_notes", "New notes alert"], ["promo", "Promotional"], ["subscription_reminder", "Subscription reminder"], ["custom", "Custom"]].map(([v, l]) => new Option(l, v)));
+const tBody = h("textarea", { rows: 5, maxlength: 1000, placeholder: "Hi {{name}}! …  ({{name}} = student cha naav, {{site}} = site link)" });
+const cnt = h("span", { class: "hint mono" }), tLang = h("select", { style: "width:auto" }, ["Hinglish", "Marathi", "Hindi", "English"].map((x) => new Option(x, x)));
+const goal = h("input", { placeholder: "AI la sanga: kay announce karaycha ahe? (kinva vartaman message improve kara)" });
+tBody.oninput = () => (cnt.textContent = tBody.value.length + "/1000");
+let editId = null;
+const loadTpl = (id) => {
+  const t = templates.find((x) => x.id === id); editId = t?.id || null;
+  tName.value = t?.name || ""; tKind.value = t?.kind || "custom"; tBody.value = t?.body || ""; tBody.oninput();
+};
+tSel.onchange = () => loadTpl(tSel.value);
+async function refreshTemplates(select) {
+  const { data } = await sb.from("wa_templates").select("*").order("created_at");
+  templates = data || [];
+  tSel.replaceChildren(new Option("＋ Navin template", ""), ...templates.map((t) => new Option(t.name, t.id)));
+  tplSel.replaceChildren(new Option("— nivda —", ""), ...templates.map((t) => new Option(t.name, t.id)));
+  tplSel.value = S.wa_template_id || ""; tSel.value = select ?? editId ?? ""; loadTpl(tSel.value);
+}
+view.append(h("div", { class: "panel" }, h("h2", null, ic("inbox"), "Message templates"),
+  h("div", { class: "f2" }, h("div", null, h("label", null, "Template"), tSel), h("div", null, h("label", null, "Naav"), tName), h("div", null, h("label", null, "Type"), tKind)),
+  h("label", null, "Message"), tBody, cnt,
+  h("label", null, "✨ AI madat"), h("div", { class: "row" }, h("div", { class: "grow" }, goal), tLang,
+    h("button", { class: "btn ghost sm", onclick: async (e) => {
+      e.target.disabled = true; e.target.textContent = "Writing…";
+      try { const d = await fn("admin-command", { action: "draft", language: tLang.value, kind: tKind.value, goal: goal.value.trim() || tBody.value || "friendly update about new study notes" }); tBody.value = d.text; tBody.oninput(); }
+      catch (err) { toast(err.message); }
+      e.target.disabled = false; e.target.textContent = "Draft / improve";
+    } }, "Draft / improve")),
+  h("div", { class: "row", style: "margin-top:14px" },
+    h("button", { class: "btn", onclick: async () => {
+      if (!tName.value.trim() || tBody.value.trim().length < 5) return toast("Naav ani message lihaa");
+      const rec = { name: tName.value.trim(), body: tBody.value.trim(), kind: tKind.value };
+      const { data, error } = editId ? await sb.from("wa_templates").update(rec).eq("id", editId).select("id").single() : await sb.from("wa_templates").insert(rec).select("id").single();
+      if (error) return toast(error.message); toast("Template saved ✓"); editId = data.id; refreshTemplates(data.id);
+    } }, "Save template"),
+    h("button", { class: "btn danger", onclick: async () => {
+      if (!editId || !confirm("Ha template delete karaycha?")) return;
+      const { error } = await sb.from("wa_templates").delete().eq("id", editId); if (error) return toast(error.message);
+      editId = null; if (S.wa_template_id === tSel.value) await save({ wa_template_id: null }); refreshTemplates("");
+    } }, "Delete"))));
+
+// ===================== 3. admin alerts =====================
+const aPhone = h("input", { value: S.admin_phone || "", placeholder: "91XXXXXXXXXX (CallMeBot activate kelela number)", inputmode: "numeric" });
+const aMail = h("input", { type: "email", value: S.admin_email || "", placeholder: "alerts yethe yetil" });
+view.append(h("div", { class: "panel" }, h("h2", null, ic("cog"), "Navin query alerts (tumchyasathi)"),
+  h("p", { class: "mu", style: "margin-top:0" }, "Student ni chatbot var request keli ki ithe ek email ani WhatsApp yeil."),
+  h("div", { class: "f2" }, h("div", null, h("label", null, "Admin WhatsApp"), aPhone), h("div", null, h("label", null, "Admin email"), aMail)),
+  h("div", { class: "row", style: "margin-top:14px" },
+    h("button", { class: "btn", onclick: async () => { if (await save({ admin_phone: aPhone.value.replace(/\D/g, ""), admin_email: aMail.value.trim() })) toast("Saved ✓"); } }, "Save"),
+    h("button", { class: "btn ghost", onclick: async (e) => {
+      e.target.disabled = true;
+      try { const r = await fn("admin-command", { action: "execute", text: "test alert", plan: [{ name: "send_test_alert", args: {} }] }); toast(r.results[0].error || "Test alert queue kela — inbox / WhatsApp tapasa"); loadQueue(); }
+      catch (err) { toast(err.message); }
+      e.target.disabled = false;
+    } }, "Send test alert"))));
+
+// ===================== 4. delivery queue =====================
+const qBox = h("ul", { class: "list" }), qHead = h("div", { class: "row", style: "margin-bottom:10px" });
+view.append(h("div", { class: "panel" }, h("h2", null, ic("up"), "Delivery queue"), qHead, qBox));
+async function loadQueue() {
+  const { data, error } = await sb.from("outbox").select("*").order("created_at", { ascending: false }).limit(40);
+  if (error) return qBox.replaceChildren(h("li", { class: "empty" }, error.message));
+  qHead.replaceChildren(
+    h("button", { class: "btn ghost sm", onclick: async (e) => { e.target.disabled = true; try { const r = await fn("automation-runner", { action: "drain" }); toast(`Sent ${r.drain.sent} · manual ${r.drain.manual} · failed ${r.drain.failed}`); } catch (err) { toast(err.message); } loadQueue(); } }, "Run queue now"),
+    h("button", { class: "btn ghost sm", onclick: async () => { await sb.from("outbox").update({ status: "pending", attempts: 0, error: null }).eq("status", "failed"); loadQueue(); } }, "Retry failed"),
+    h("span", { class: "hint" }, "“manual” = WhatsApp API configure nahi; link var tap karun ek-ek pathava."));
+  qBox.replaceChildren(...(data.length ? data.map((r) => h("li", null,
+    h("div", null, h("b", { class: "mono" }, r.recipient), " ", h("span", { class: "tag" }, r.channel), " ", h("span", { class: "tag " + r.status }, r.status),
+      h("small", null, (r.body.length > 110 ? r.body.slice(0, 110) + "…" : r.body)), r.error ? h("small", { style: "color:var(--bad)" }, r.error) : null,
+      h("small", null, (r.campaign || "") + " · " + ago(r.created_at))),
+    r.status === "manual" && r.channel === "whatsapp" ? h("div", { class: "row" },
+      h("a", { class: "btn sm", target: "_blank", rel: "noopener", href: "https://wa.me/" + r.recipient + "?text=" + encodeURIComponent(r.body), onclick: async () => { await sb.from("outbox").update({ status: "sent", sent_at: new Date().toISOString() }).eq("id", r.id); setTimeout(loadQueue, 800); } }, "Open WhatsApp")) : null)) : [h("li", { class: "empty" }, "Queue rikami ahe.")]));
+}
+await refreshTemplates(); loadQueue();
+</script>
+</body></html>

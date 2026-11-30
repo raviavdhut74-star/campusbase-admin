@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="mr"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>Payments · CampusBase Admin</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="admin.css">
+</head><body>
+<script type="module">
+import { boot, sb, h, toast, ago, fmtDate, ic } from "./shell.js";
+const view = await boot("payments", "Payments & Subscriptions", "Razorpay orders, active subscriptions, plans ani manual grant.");
+const TN = ["", "Silver", "Gold", "Diamond"];
+
+// 1. Manual Grant
+const gEm = h("input", { type: "email", required: true, placeholder: "student@email.com" });
+const gDays = h("input", { type: "number", value: 30, min: 1, max: 3650 });
+const gTier = h("select", null, [[1, "🥈 Silver"], [2, "🥇 Gold"], [3, "💎 Diamond"]].map(([v, l]) => new Option(l, v, false, v === 3)));
+view.append(h("form", { class: "panel", onsubmit: async (e) => {
+  e.preventDefault();
+  const { error } = await sb.rpc("admin_grant_sub", { p_email: gEm.value.trim(), p_days: +gDays.value, p_tier: +gTier.value });
+  if (error) return toast(error.message);
+  toast("Premium active kela ✓"); e.target.reset(); loadAll();
+} }, h("h2", null, ic("card"), "Grant Premium (Manual / Cash / UPI)"),
+  h("div", { class: "f2" }, h("div", null, h("label", null, "Student Email"), gEm), h("div", null, h("label", null, "Plan Tier"), gTier), h("div", null, h("label", null, "Days"), gDays)),
+  h("button", { class: "btn", style: "margin-top:14px" }, "Activate Premium")));
+
+// 2. Plans editor
+const plansUl = h("ul", { class: "list" });
+view.append(h("div", { class: "panel" }, h("h2", null, "⭐ Razorpay Plans & Pricing"), h("p", { class: "mu", style: "margin-top:0" }, "Ithe badalleli kimmat lagech main portal var Razorpay checkout madhe diste."), plansUl));
+
+// 3. Active subs
+const subsUl = h("ul", { class: "list" });
+view.append(h("div", { class: "panel" }, h("h2", null, "Active Subscriptions"), subsUl));
+
+// 4. Razorpay Orders
+const ordsUl = h("ul", { class: "list" });
+view.append(h("div", { class: "panel" }, h("h2", null, "Razorpay Payment Orders"), ordsUl));
+
+async function loadAll() {
+  const { data: plans } = await sb.from("plans").select("*").order("price_paise");
+  plansUl.replaceChildren(...(plans || []).map((p) => {
+    const pr = h("input", { type: "number", value: p.price_paise / 100, style: "width:95px", "aria-label": "Price INR" });
+    const dy = h("input", { type: "number", value: p.days, style: "width:80px", "aria-label": "Days" });
+    const ac = h("select", { style: "width:85px" }, [new Option("ON", "1", false, p.active), new Option("OFF", "0", false, !p.active)]);
+    return h("li", { style: "align-items:center;flex-wrap:wrap" },
+      h("b", { style: "min-width:90px" }, p.name),
+      h("div", { class: "row" }, h("span", { class: "mu" }, "₹"), pr, dy, h("span", { class: "mu" }, "days"), ac,
+        h("button", { class: "btn sm", onclick: async () => {
+          const { error } = await sb.from("plans").update({ price_paise: Math.round(+pr.value * 100), days: +dy.value, active: ac.value === "1" }).eq("id", p.id);
+          toast(error ? error.message : "Plan updated ✓");
+        } }, "Save")));
+  }));
+
+  const { data: subs, error: se } = await sb.rpc("admin_premium_list");
+  subsUl.replaceChildren(...(se ? [h("li", { class: "empty" }, se.message)] : (subs?.length ? subs.map((r) => h("li", null,
+    h("div", null, h("b", null, r.email), h("small", null, `${TN[r.tier] || "Premium"} · Expires ${fmtDate(r.expires_at)}`)),
+    h("div", { class: "row" },
+      h("button", { class: "btn ghost sm", onclick: async () => { const n = +prompt("Kiti divas vadhvayche?", "30"); if (!n) return; const { error } = await sb.rpc("admin_grant_sub", { p_email: r.email, p_days: n, p_tier: r.tier }); toast(error ? error.message : "Extended ✓"); loadAll(); } }, "+Days"),
+      h("button", { class: "btn danger sm", onclick: async () => { if (!confirm(r.email + " cha Premium kadhaycha?")) return; const { error } = await sb.rpc("admin_remove_sub", { p_email: r.email }); toast(error ? error.message : "Removed ✓"); loadAll(); } }, "Remove")))) : [h("li", { class: "empty" }, "Koni active subscriber nahi.")])));
+
+  const { data: ords, error: oe } = await sb.from("payment_orders").select("*").order("created_at", { ascending: false }).limit(60);
+  ordsUl.replaceChildren(...(oe ? [h("li", { class: "empty" }, oe.message)] : (ords?.length ? ords.map((r) => h("li", null,
+    h("div", null, h("b", { class: "mono" }, "₹" + r.amount_paise / 100), " · ", h("span", null, r.plan_id),
+      h("small", { class: "mono" }, `Order: ${r.order_id}${r.payment_id ? " · Pay: " + r.payment_id : ""} · ${ago(r.created_at)}`)),
+    h("span", { class: "tag " + (r.status === "paid" ? "paid" : "pending") }, r.status))) : [h("li", { class: "empty" }, "Razorpay orders nahit.")])));
+}
+loadAll();
+</script>
+</body></html>

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="mr"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>Dashboard · CampusBase Admin</title><link rel="icon" type="image/png" href="logo.png"><link rel="stylesheet" href="admin.css">
+</head><body>
+<script type="module">
+import { boot, sb, h, ic, ago, fmtDate } from "./shell.js";
+const view = await boot("dashboard", "Dashboard", "Aaj CampusBase var kay chalu ahe.");
+
+const stat = (n, label, href, cls = "") => h("a", { class: "stat " + cls, href }, h("b", null, n ?? "–"), h("span", null, label));
+const grid = h("div", { class: "grid" }); view.append(grid);
+
+// quick command -> Command Center
+const go = () => { const v = q.value.trim(); location.href = "command.html" + (v ? "?q=" + encodeURIComponent(v) : ""); };
+const q = h("input", { placeholder: "Command lihaa… e.g. “show pending payments”", onkeydown: (e) => e.key === "Enter" && go(), "aria-label": "AI command" });
+view.append(h("div", { class: "panel" }, h("h2", null, ic("term"), "Quick command"), h("div", { class: "row" }, h("div", { class: "grow" }, q), h("button", { class: "btn", onclick: go }, "Run in Command Center"))));
+
+const cols = h("div", { class: "cols" }); view.append(cols);
+const qList = h("ul", { class: "list" }), pList = h("ul", { class: "list" }), auto = h("div");
+cols.append(
+  h("div", { class: "panel" }, h("h2", null, ic("inbox"), "Latest open queries"), qList, h("p", { class: "hint" }, h("a", { href: "queries.html" }, "Open Query Box"))),
+  h("div", { class: "panel" }, h("h2", null, ic("card"), "Pending payments"), pList, h("p", { class: "hint" }, h("a", { href: "payments.html" }, "Open Payments"))),
+  h("div", { class: "panel" }, h("h2", null, ic("wa"), "Automation"), auto));
+
+const empty = (t) => h("li", { class: "empty" }, t);
+const [{ data: a }, { data: b }, qs, os, st] = await Promise.all([
+  sb.rpc("admin_stats"), sb.rpc("admin_ai_stats"),
+  sb.from("support_queries").select("id,name,prn,category,message,status,created_at").neq("status", "resolved").order("created_at", { ascending: false }).limit(5),
+  sb.from("payment_orders").select("order_id,plan_id,amount_paise,status,created_at").not("status", "in", "(paid,PAID)").order("created_at", { ascending: false }).limit(5),
+  sb.from("app_settings").select("key,value"),
+]);
+const S = Object.fromEntries((st.data || []).map((r) => [r.key, r.value]));
+grid.append(
+  stat(a?.students, "Students", "students.html"), stat(a?.subs, "Active premium", "payments.html", "good"),
+  stat(b?.new_queries, "New queries", "queries.html", b?.new_queries ? "warn" : ""), stat(b?.pending_payments, "Unpaid orders", "payments.html", b?.pending_payments ? "warn" : ""),
+  stat(b?.queued, "Messages queued", "whatsapp.html"), stat(b?.failed, "Failed sends", "whatsapp.html", b?.failed ? "bad" : ""),
+  stat(a?.active7, "Active this week", "students.html"), stat(a?.files, "Files uploaded", "upload.html"));
+
+qList.replaceChildren(...(qs.data?.length ? qs.data.map((r) => h("li", null, h("div", null,
+  h("b", null, (r.name || "Student") + " "), h("span", { class: "tag " + r.status }, r.status.replace("_", " ")),
+  h("small", null, `${r.prn || "—"} · ${r.category.replace("_", " ")} · ${ago(r.created_at)}`),
+  h("div", { class: "qmsg" }, r.message.length > 140 ? r.message.slice(0, 140) + "…" : r.message)))) : [empty("Navin query nahi 🎉")]));
+pList.replaceChildren(...(os.data?.length ? os.data.map((r) => h("li", null, h("div", null, h("b", { class: "mono" }, "₹" + r.amount_paise / 100), " ", h("span", { class: "mu" }, r.plan_id),
+  h("small", null, ago(r.created_at))), h("span", { class: "tag pending" }, r.status))) : [empty("Pending payment nahi")]));
+
+const next = S.wa_last_run ? new Date(new Date(S.wa_last_run).getTime() + S.wa_interval_days * 86400000) : null;
+auto.append(
+  h("p", null, S.wa_enabled ? h("span", { class: "tag sent" }, "ON") : h("span", { class: "tag" }, "OFF"), "  repeat every ", h("b", { class: "mono" }, S.wa_interval_days ?? "–"), " day(s)"),
+  h("p", { class: "mu" }, "Last run: " + (S.wa_last_run ? ago(S.wa_last_run) : "never"), h("br"), "Next due: " + (S.wa_enabled ? fmtDate(next || new Date()) : "paused")),
+  h("a", { class: "btn ghost sm", href: "whatsapp.html" }, "Change schedule"));
+</script>
+</body></html>

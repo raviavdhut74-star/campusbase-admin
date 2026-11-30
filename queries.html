@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="mr"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>Query Box · CampusBase Admin</title><link rel="icon" type="image/png" href="logo.png"><link rel="stylesheet" href="admin.css">
+</head><body>
+<script type="module">
+import { boot, sb, h, fn, toast, ago } from "./shell.js";
+const view = await boot("queries", "Query Box", "Students ni AI chat madhun pathavlelya requests — ithech reply kara.");
+
+const LANG = { en: "English", hi: "Hindi", mr: "Marathi" };
+let tab = "open", rows = [];
+const tabs = h("div", { class: "tabs" }), list = h("div");
+view.append(tabs, list);
+
+const T = [["open", "Open"], ["new", "New"], ["in_progress", "In progress"], ["resolved", "Resolved"], ["all", "All"]];
+function drawTabs() {
+  tabs.replaceChildren(...T.map(([k, l]) => h("button", { class: k === tab ? "on" : "", onclick: () => { tab = k; load(); } }, l)));
+}
+
+async function setStatus(r, status) {
+  const patch = { status, resolved_at: status === "resolved" ? new Date().toISOString() : null };
+  const { error } = await sb.from("support_queries").update(patch).eq("id", r.id);
+  toast(error ? error.message : "Updated ✓"); load();
+}
+
+function card(r) {
+  const ta = h("textarea", { rows: 4, placeholder: "Student la reply lihaa (email var jail)…", maxlength: 1500 });
+  const box = h("div", { hidden: true }, ta, h("div", { class: "row", style: "margin-top:8px" },
+    h("button", { class: "btn ghost sm", onclick: async (e) => {
+      e.target.disabled = true; e.target.textContent = "Drafting…";
+      try {
+        const d = await fn("admin-command", { action: "draft", language: LANG[r.language] || "English", kind: "custom",
+          goal: `Write a helpful email reply (no placeholders) to student ${r.name || ""} about this request: "${r.message}". Say we are working on it / will share soon. Keep under 300 characters.` });
+        ta.value = d.text;
+      } catch (err) { toast(err.message); }
+      e.target.disabled = false; e.target.textContent = "✨ AI draft";
+    } }, "✨ AI draft"),
+    h("button", { class: "btn sm", onclick: async (e) => {
+      if (ta.value.trim().length < 3) return toast("Reply lihaa");
+      e.target.disabled = true;
+      try {
+        const res = await fn("admin-command", { action: "execute", text: "reply from Query Box", plan: [{ name: "reply_to_query", args: { id: r.id, message: ta.value.trim() } }] });
+        const x = res.results[0]; if (x.error) throw new Error(x.error);
+        toast("Email pathavla ✓"); load();
+      } catch (err) { toast(err.message); e.target.disabled = false; }
+    } }, "Send email")));
+
+  return h("div", { class: "panel" },
+    h("div", { class: "row" }, h("b", null, r.name || "Student"), h("span", { class: "tag " + r.status }, r.status.replace("_", " ")),
+      h("span", { class: "tag" }, r.category.replace("_", " ")), h("span", { class: "mu", style: "margin-left:auto" }, ago(r.created_at))),
+    h("small", { class: "mu mono" }, `PRN ${r.prn || "—"}${r.email ? " · " + r.email : ""}${r.language ? " · " + LANG[r.language] : ""}`),
+    h("div", { class: "qmsg" }, r.message),
+    r.admin_note ? h("p", { class: "hint" }, "Note: " + r.admin_note) : null,
+    box,
+    h("div", { class: "row", style: "margin-top:10px" },
+      r.email ? h("button", { class: "btn ghost sm", onclick: () => (box.hidden = !box.hidden) }, "Reply") : null,
+      r.status === "new" ? h("button", { class: "btn ghost sm", onclick: () => setStatus(r, "in_progress") }, "Mark in progress") : null,
+      r.status !== "resolved" ? h("button", { class: "btn ghost sm", onclick: () => setStatus(r, "resolved") }, "Resolve") : h("button", { class: "btn ghost sm", onclick: () => setStatus(r, "new") }, "Reopen"),
+      h("button", { class: "btn danger sm", style: "margin-left:auto", onclick: async () => {
+        if (!confirm("Ha query kayamcha delete karaycha?")) return;
+        const { error } = await sb.from("support_queries").delete().eq("id", r.id); toast(error ? error.message : "Deleted ✓"); load();
+      } }, "Delete")));
+}
+
+async function load() {
+  drawTabs();
+  // don't wipe a reply the admin is typing
+  if (list.querySelector("textarea:focus")) return;
+  let q = sb.from("support_queries").select("*").order("created_at", { ascending: false }).limit(100);
+  if (tab === "open") q = q.neq("status", "resolved"); else if (tab !== "all") q = q.eq("status", tab);
+  const { data, error } = await q;
+  if (error) { list.replaceChildren(h("p", { class: "empty" }, error.message + " — ai_setup.sql run kela ka?")); return; }
+  rows = data;
+  list.replaceChildren(...(rows.length ? rows.map(card) : [h("p", { class: "empty" }, "Ithe kahich nahi. Student ni chatbot madhun request keli ki ithe disel.")]));
+}
+load(); setInterval(load, 30000);
+</script>
+</body></html>

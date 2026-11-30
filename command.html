@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="mr"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>AI Command · CampusBase Admin</title><link rel="icon" type="image/png" href="logo.png"><link rel="stylesheet" href="admin.css">
+</head><body>
+<script type="module">
+import { boot, h, fn, toast } from "./shell.js";
+const view = await boot("command", "AI Command Center", "Sadhya bhashet lihaa — English, हिंदी kinva मराठी. Badal karnyaadhi tumchi confirmation maagte.");
+
+const EX = [
+  "Show me pending payments", "New queries dakhva", "Change the WhatsApp reminder interval to 3 days",
+  "Send a WhatsApp and email update to all users about the new notes", "WhatsApp reminder दर 5 दिवसांनी repeat कर",
+  "Premium cha reminder expiring students na pathav", "Stats dakhva",
+];
+let mode = localStorage.getItem("cb_mode") || "cloud", history = [], schema = null;
+
+const ta = h("textarea", { rows: 1, placeholder: "Command lihaa… (Enter = run, Shift+Enter = navi oli)", "aria-label": "Command", autofocus: true, maxlength: 800,
+  oninput: () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 160) + "px"; },
+  onkeydown: (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); run(); } } });
+const go = h("button", { class: "btn", onclick: () => run() }, "Run");
+const feed = h("div");
+
+const seg = h("div", { class: "seg", role: "group", "aria-label": "AI mode" });
+const urlIn = h("input", { value: localStorage.getItem("cb_ollama") || "http://localhost:11434", style: "max-width:260px", "aria-label": "Ollama URL",
+  onchange: () => localStorage.setItem("cb_ollama", urlIn.value.trim()) });
+const modelIn = h("input", { value: localStorage.getItem("cb_ollama_model") || "llama3.2", style: "max-width:140px", "aria-label": "Ollama model",
+  onchange: () => localStorage.setItem("cb_ollama_model", modelIn.value.trim()) });
+const localRow = h("div", { class: "row", style: "margin-top:8px" }, urlIn, modelIn,
+  h("span", { class: "hint" }, "Mac var: ollama serve  (OLLAMA_ORIGINS=* set kara)  ·  Chrome vapra"));
+function drawMode() {
+  seg.replaceChildren(...[["cloud", "Cloud AI (Groq / Gemini)"], ["local", "Local Ollama (Mac)"]].map(([k, l]) =>
+    h("button", { class: mode === k ? "on" : "", onclick: () => { mode = k; localStorage.setItem("cb_mode", k); drawMode(); } }, l)));
+  localRow.hidden = mode !== "local";
+}
+drawMode();
+
+view.append(
+  h("div", { class: "term" }, h("span", { class: "pr", "aria-hidden": "true" }, "›"), h("div", { style: "flex:1" }, ta), go),
+  h("div", { class: "chips" }, EX.map((t) => h("button", { onclick: () => { ta.value = t; ta.focus(); } }, t))),
+  h("div", { class: "row", style: "margin-bottom:18px" }, h("span", { class: "mu" }, "AI engine:"), seg), localRow, feed);
+
+// ---------- rendering ----------
+const show = (v) => (v && typeof v === "object" ? JSON.stringify(v) : String(v ?? "—"));
+function kv(o) {
+  return h("dl", { class: "kv" }, Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "").flatMap(([k, v]) => [h("dt", null, k.replace(/_/g, " ")), h("dd", null, show(v))]));
+}
+function readBlock({ name, result }) {
+  const body = Array.isArray(result)
+    ? (result.length ? result.map((it) => h("div", { class: "item" }, typeof it === "object" ? kv(it) : show(it))) : [h("div", { class: "item mu" }, "Kahich sapadla nahi.")])
+    : [result && result.error ? h("div", { class: "item", style: "color:var(--bad)" }, result.error) : kv(result || {})];
+  return h("div", { class: "res" }, h("h4", null, name), body);
+}
+function resultBlock(r) {
+  return h("div", { class: "res" }, h("h4", null, r.name), r.error ? h("div", { class: "item", style: "color:var(--bad)" }, "✗ " + r.error) : h("div", { class: "item" }, "✓ ", kv(r.result || {})));
+}
+
+async function ask(text) {
+  if (mode === "cloud") return await fn("admin-command", { text, history });
+  if (!schema) schema = await fn("admin-command", { action: "schema" });
+  const base = (urlIn.value.trim() || "http://localhost:11434").replace(/\/$/, "");
+  let r;
+  try {
+    r = await fetch(base + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      model: modelIn.value.trim() || "llama3.2", stream: false,
+      messages: [{ role: "system", content: schema.system }, ...history, { role: "user", content: text }],
+      tools: schema.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }) });
+  } catch (_) { throw new Error("Ollama sapadla nahi (" + base + "). `ollama serve` chalu ahe ka? OLLAMA_ORIGINS=* set kela ka?"); }
+  if (!r.ok) throw new Error("Ollama error " + r.status + " — model pull kela ka? (ollama pull llama3.2)");
+  const m = (await r.json()).message || {};
+  const calls = (m.tool_calls || []).map((c) => ({ name: c.function?.name, args: c.function?.arguments || {} }));
+  if (!calls.length) return { reply: m.content || "", reads: [], pending: [], provider: "ollama" };
+  const out = await fn("admin-command", { calls });   // server validates + runs / asks confirmation
+  return { ...out, reply: out.reply || m.content || "", provider: "ollama" };
+}
+
+async function run(text = ta.value.trim()) {
+  if (!text) return;
+  ta.value = ""; ta.style.height = "auto"; go.disabled = true;
+  const ai = h("div", { class: "ai" }, h("span", { class: "thinking", "aria-label": "Thinking" }, h("i"), h("i"), h("i")));
+  const entry = h("div", { class: "entry" }, h("div", { class: "you" }, text), ai);
+  feed.prepend(entry);
+  try {
+    const out = await ask(text);
+    ai.replaceChildren();
+    if (out.reply) ai.append(h("p", null, out.reply));
+    out.reads?.forEach((r) => ai.append(readBlock(r)));
+    if (out.pending?.length) {
+      const resBox = h("div");
+      const ok = h("button", { class: "btn sm", onclick: async () => {
+        ok.disabled = no.disabled = true; ok.textContent = "Running…";
+        try {
+          const res = await fn("admin-command", { action: "execute", text, plan: out.pending.map(({ name, args }) => ({ name, args })) });
+          resBox.replaceChildren(...res.results.map(resultBlock)); conf.remove(); ai.append(resBox);
+        } catch (e) { toast(e.message); ok.disabled = no.disabled = false; ok.textContent = "Confirm & run"; }
+      } }, "Confirm & run");
+      const no = h("button", { class: "btn ghost sm", onclick: () => { conf.replaceChildren(h("span", { class: "mu" }, "Cancelled — kahich badalle nahi.")); } }, "Cancel");
+      const conf = h("div", { class: "confirm" }, h("b", null, "Hya actions chi confirmation pahije:"),
+        out.pending.map((p) => h("pre", null, p.preview)), h("div", { class: "row" }, ok, no));
+      ai.append(conf);
+    }
+    if (!out.reply && !out.reads?.length && !out.pending?.length) ai.append(h("p", { class: "mu" }, "Mala command samajli nahi — thodi vegali lihun bagha."));
+    if (out.provider) ai.append(h("small", { class: "hint mono" }, "via " + out.provider));
+    history.push({ role: "user", content: text }); if (out.reply) history.push({ role: "assistant", content: out.reply }); history = history.slice(-8);
+  } catch (e) {
+    ai.replaceChildren(h("p", { style: "color:var(--bad)" }, e.message));
+  }
+  go.disabled = false; ta.focus();
+}
+
+const q = new URLSearchParams(location.search).get("q");
+if (q) run(q);
+</script>
+</body></html>

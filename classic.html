@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>CampusBase Admin</title><link rel="icon" type="image/png" href="logo.png">
+<style>
+:root{--bg:#07142e;--card:#0c2149;--line:#1d3a73;--tx:#e8efff;--mu:#8fa6d6;--ac:#3b82f6;--rd:#ef4444;--gr:#22c55e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,Roboto,sans-serif;padding-bottom:80px}
+header{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header b{flex:1}.logo{background:var(--ac);border-radius:8px;width:30px;height:30px;display:grid;place-items:center;font-weight:700}
+main{max-width:720px;margin:auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
+h2{margin:0 0 10px;font-size:1.1rem}label{display:block;color:var(--mu);margin:10px 0 4px;font-size:.85rem}
+select,input,textarea{width:100%;background:#0a1a3d;color:var(--tx);border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit}
+button{background:var(--ac);color:#fff;border:0;border-radius:12px;padding:11px 16px;font:inherit;font-weight:600;cursor:pointer}
+button.ghost{background:none;border:1px solid var(--ac);color:var(--ac)}button.del{background:var(--rd);padding:6px 10px;font-size:.8rem}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>button{flex:none}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0a1a3d;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav{overflow-x:auto}nav button{flex:1;min-width:74px;background:none;border-radius:0;color:var(--mu);padding:12px 4px;font-size:.8rem}nav button.on{color:#fff;border-top:2px solid var(--ac)}
+ul{list-style:none;margin:0;padding:0}li{padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;justify-content:space-between}
+li small{display:block;color:var(--mu)}li a{color:var(--tx);word-break:break-word}.mu{color:var(--mu)}.ok{color:var(--gr)}.bad{color:var(--rd)}
+#toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:20px;opacity:0;transition:.2s;pointer-events:none;max-width:90%}#toast.show{opacity:1}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><img src="logo.png" alt="CB" style="width:32px;height:32px;border-radius:8px;object-fit:cover"><b>CampusBase <span class="mu">Admin</span></b><button class="ghost" id="out" hidden>Logout</button></header>
+<main>
+<!-- LOGIN -->
+<section id="vLogin" class="card" hidden><h2>🔐 Admin Login</h2>
+<label>Email</label><input id="em" type="email" autocomplete="email"><label>Password</label><input id="pw" type="password" autocomplete="current-password">
+<p class="bad" id="lm"></p><button id="go" style="width:100%">Login</button></section>
+
+<div id="app" hidden>
+<!-- UPLOAD -->
+<section id="t-up"><form id="upForm" class="card"><h2>📤 Upload Files</h2>
+<div class="row"><div><label>University</label><select id="uUni"></select></div><div><label>Branch</label><select id="uBr"></select></div></div>
+<div class="row"><div><label>Year</label><select id="uYr"></select></div><div><label>Semester</label><select id="uSem"></select></div></div>
+<label>Type</label><select id="uTy"></select>
+<label>Subject</label><div class="row"><select id="uSub"></select><button type="button" class="ghost" id="addS">＋ New</button></div>
+<div id="newRow" hidden><textarea id="newSub" rows="3" placeholder="एका ओळीत एक subject"></textarea><button type="button" id="saveS" style="margin-top:6px">Add</button></div>
+<label>Files (PDF/image/doc, max 20 MB each)</label><p class="mu">🛡️ PDF आणि फोटो (JPG/PNG) वर ट्रेडमार्क सील आपोआप लागेल; PDF च्या शेवटी "All Rights Reserved" पान जोडले जाईल. (Watermark v3)</p><input id="uFile" type="file" multiple>
+<label>Access</label><select id="uTier"><option value="0">Free</option><option value="1">🥈 Silver</option><option value="2">🥇 Gold</option><option value="3">💎 Diamond</option></select>
+<button id="upGo" style="width:100%;margin-top:14px">Upload</button><p class="mu" id="upSum"></p></form></section>
+
+<!-- FILES -->
+<section id="t-fl" hidden><div class="card"><h2>🗂 Uploaded files</h2><input id="fs" placeholder="🔍 Search…"><ul id="fl"></ul></div></section>
+
+<!-- PAYMENTS -->
+<section id="t-pay" hidden>
+<form id="gForm" class="card"><h2>💳 Grant Premium (manual)</h2><label>Student email</label><input id="gEm" type="email" required>
+<div class="row"><div><label>Days</label><input id="gDays" type="number" value="30" min="1" max="3650"></div><div><label>Tier</label><select id="gTier"><option value="1">Silver</option><option value="2">Gold</option><option value="3" selected>Diamond</option></select></div></div>
+<button style="width:100%;margin-top:12px">Grant</button></form>
+<div class="card"><h2>⭐ Plans &amp; prices</h2><p class="mu">इथे बदललेली किंमत लगेच main web वर दिसते.</p><ul id="plans"></ul></div>
+<div class="card"><h2>Active subscriptions</h2><ul id="subs"></ul></div>
+<div class="card"><h2>Payment orders</h2><ul id="ords"></ul></div></section>
+
+<section id="t-stu" hidden><div class="card"><h2>🎓 Students</h2><input id="ss" placeholder="🔍 नाव / email / phone / university…"><div class="row" style="margin:8px 0"><button class="ghost" id="fAll">सर्व</button><button class="ghost" id="fPrem">⭐ Premium</button><button class="ghost" id="fLog">Login केलेले</button></div><div class="row"><button id="mAll">✉ दाखवलेल्या सर्वांना Gmail</button><button class="ghost" id="cAll">Emails copy</button></div><p class="mu" id="sc"></p><ul id="stl"></ul></div></section>
+<section id="t-sj" hidden><div class="card"><h2>📚 Subjects</h2><div class="row"><select id="jU"></select><select id="jB"></select><select id="jY"></select></div><ul id="sjl"></ul></div></section>
+<section id="t-adm" hidden><div class="card"><h2>🛡 Admins</h2><ul id="adl"></ul><label>नवीन admin email</label><div class="row"><input id="adE" type="email"><button id="adA">Add</button></div></div>
+<form id="pwF" class="card"><h2>🔑 माझा password बदला</h2><input id="pw1" type="password" placeholder="नवीन password (किमान 6)" minlength="6" required autocomplete="new-password"><input id="pw2" type="password" placeholder="पुन्हा टाका" style="margin-top:8px" required autocomplete="new-password"><button style="width:100%;margin-top:10px">Change password</button></form></section>
+<section id="t-st" hidden><div class="card"><h2>📊 Stats</h2><ul id="stt"></ul></div></section>
+<!-- SOCIAL -->
+<section id="t-soc" hidden><div class="card"><h2>👥 Social</h2>
+<p class="mu">Students चे social links (Instagram / WhatsApp / Telegram) सध्या main app च्या <code>portal.js</code> मधील <code>SOCIAL</code> मध्ये आहेत. इथे बदल करून खाली दिलेली ओळ तिथे paste करा:</p>
+<label>Instagram</label><input id="sIg" value="https://www.instagram.com/campus_base">
+<label>WhatsApp group</label><input id="sWa" value="https://chat.whatsapp.com/ICt2INQ4g2JEKB8urgboBd">
+<label>Telegram</label><input id="sTg" value="https://t.me/campusbase_study_material">
+<textarea id="sOut" rows="4" readonly style="margin-top:10px"></textarea><button id="sCopy" style="margin-top:6px">Copy line</button></div></section>
+</div>
+</main>
+<nav id="nav" hidden><button data-t="up" class="on">📤<br>Upload</button><button data-t="fl">🗂<br>Files</button><button data-t="pay">💳<br>Payments</button><button data-t="stu">🎓<br>Students</button><button data-t="sj">📚<br>Subjects</button><button data-t="adm">🛡<br>Admins</button><button data-t="st">📊<br>Stats</button><button data-t="soc">👥<br>Social</button></nav>
+<div id="toast"></div>
+
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+// 👉 main app च्या supabase.js मधलेच URL आणि anon key (service_role कधीही नको)
+const supabase = createClient("https://izymhzznimxuckkctwqx.supabase.co","eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml6eW1oenpuaW14dWNra2N0d3F4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwODAxNjgsImV4cCI6MjEwODY1NjE2OH0.sdaB3yQgMg-2UpAL4kfemWLhEnVI55xGNJNYiwqkueI");
+const BUCKET="pdfs",MAX=20*1024*1024,$=i=>document.getElementById(i);
+const C={uni:["SPPU","SGBBU"],br:["AI & ML","Computer","IT","Mechanical","Civil","Electrical","E&TC","Chemical","AI & DS"],yr:["FE","SE","TE","BE"],ty:["Syllabus","Notes","Question Papers","Important Questions"]};
+const ROM=["","I","II","III","IV","V","VI","VII","VIII"];
+const toast=t=>{const e=$("toast");e.textContent=t;e.classList.add("show");setTimeout(()=>e.classList.remove("show"),3000)};
+const fill=(id,a,l)=>$(id).replaceChildren(...a.map((v,i)=>new Option(l?l[i]:v,v)));
+const txt=(t,tag="span")=>{const e=document.createElement(tag);e.textContent=t;return e};
+async function isAdmin(){const{data:{session}}=await supabase.auth.getSession();if(!session)return false;const{data}=await supabase.from("admins").select("email").limit(1);return !!(data&&data.length)}
+
+// login
+$("go").onclick=async()=>{$("lm").textContent="";$("go").disabled=true;
+  const{error}=await supabase.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value});
+  if(error)$("lm").textContent="Email किंवा password चुकीचा आहे.";
+  else if(!(await isAdmin())){await supabase.auth.signOut();$("lm").textContent="हा account admin नाही.";}
+  else return start();
+  $("go").disabled=false};
+$("out").onclick=async()=>{await supabase.auth.signOut();location.reload()};
+
+// tabs
+$("nav").onclick=e=>{const b=e.target.closest("button");if(!b)return;
+  document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
+  ["up","fl","pay","stu","sj","adm","st","soc"].forEach(t=>$("t-"+t).hidden=t!==b.dataset.t);
+  if(b.dataset.t==="fl")loadFiles();if(b.dataset.t==="pay")loadPay();({stu:loadStu,sj:loadSj,adm:loadAdm,st:loadStats})[b.dataset.t]?.()};
+
+// subjects
+async function loadSubj(sel){const{data,error}=await supabase.from("subjects").select("name").eq("university",$("uUni").value).eq("branch",$("uBr").value).eq("year",$("uYr").value).order("name");
+  if(error)toast(error.message);const n=(data||[]).map(r=>r.name);
+  $("uSub").replaceChildren(...(n.length?n:["— subject नाही —"]).map(v=>new Option(v,n.length?v:"")));if(sel)$("uSub").value=sel}
+$("addS").onclick=()=>$("newRow").hidden=!$("newRow").hidden;
+$("saveS").onclick=async()=>{const names=[...new Set($("newSub").value.split(/[\n;]+/).map(s=>s.trim().replace(/\s+/g," ").slice(0,80)).filter(Boolean))];
+  if(!names.length)return toast("Subject नाव लिहा");let add=0;
+  for(const name of names){const{error}=await supabase.from("subjects").insert({university:$("uUni").value,branch:$("uBr").value,year:$("uYr").value,name,semester:+$("uSem").value||null});
+    if(!error)add++;else if(!/duplicate|unique/i.test(error.message))return toast(error.message)}
+  $("newSub").value="";$("newRow").hidden=true;await loadSubj(names[0]);toast(add+" subject added ✓")};
+
+// ---- Trademark branding: every PDF gets the seal watermark + a last "All Rights Reserved" page ----
+const SEAL_OPACITY=0.12;   // 10-15% -> change here if you want it lighter/darker
+let SEAL=null;
+async function sealBytes(){if(!SEAL){const r=await fetch("trademark-seal.png?v=2");if(!r.ok)throw new Error("trademark-seal.png सापडली नाही");SEAL=new Uint8Array(await r.arrayBuffer())}return SEAL}
+const isPdf=f=>f.type==="application/pdf"||/\.pdf$/i.test(f.name);
+let libP=null;
+const loadLib=()=>window.PDFLib?Promise.resolve(window.PDFLib):(libP||=new Promise((res,rej)=>{const t=document.createElement("script");t.src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+  t.onload=()=>window.PDFLib?res(window.PDFLib):rej(new Error("pdf-lib load nahi jhala"));t.onerror=()=>{libP=null;rej(new Error("pdf-lib load nahi hota (internet check kara)"))};document.head.append(t)}));
+const isImg=f=>/^image\/(jpeg|png|webp)$/.test(f.type)||/\.(jpe?g|png|webp)$/i.test(f.name);
+async function brandImage(file){
+  const type=file.type==="image/png"||/\.png$/i.test(file.name)?"image/png":file.type==="image/webp"||/\.webp$/i.test(file.name)?"image/webp":"image/jpeg";
+  const seal=await createImageBitmap(new Blob([await sealBytes()],{type:"image/png"})),img=await createImageBitmap(file),w=img.width,h=img.height;
+  const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.drawImage(img,0,0);
+  const s=Math.min(w,h)*0.55;g.globalAlpha=SEAL_OPACITY;g.drawImage(seal,(w-s)/2,(h-s)/2,s,s);
+  const blob=await new Promise(r=>c.toBlob(r,type,0.92));if(!blob)throw new Error("image export jhali nahi");
+  return new File([blob],file.name,{type})}
+async function brandPdf(file){
+  const{PDFDocument,StandardFonts,rgb}=await loadLib();
+  const doc=await PDFDocument.load(new Uint8Array(await file.arrayBuffer()),{ignoreEncryption:true});
+  const seal=await doc.embedPng(await sealBytes()),bold=await doc.embedFont(StandardFonts.HelveticaBold),reg=await doc.embedFont(StandardFonts.Helvetica);
+  for(const p of doc.getPages()){const{x,y,width:w,height:h}=p.getMediaBox(),s=Math.min(w,h)*0.55;
+    p.drawImage(seal,{x:x+(w-s)/2,y:y+(h-s)/2,width:s,height:s,opacity:SEAL_OPACITY})}
+  const W=595.28,H=841.89,lp=doc.addPage([W,H]),S=240;
+  lp.drawImage(seal,{x:(W-S)/2,y:H-130-S,width:S,height:S});
+  const line=(t,f,sz,yy,c)=>lp.drawText(t,{x:(W-f.widthOfTextAtSize(t,sz))/2,y:yy,size:sz,font:f,color:c});
+  const blue=rgb(.09,.33,.62),dark=rgb(.06,.1,.25),yr=new Date().getFullYear();
+  line("CAMPUS BASE",bold,28,H-130-S-50,blue);
+  line("Original Study Material & Resources",reg,13,H-130-S-78,dark);
+  line("\u00A9 "+yr+" CampusBase\u2122. All Rights Reserved.",bold,13,H-130-S-112,dark);
+  line("Unauthorized copying or redistribution is strictly prohibited.",reg,10,H-130-S-134,dark);
+  return new File([await doc.save()],file.name,{type:"application/pdf"})}
+
+// upload
+$("upForm").onsubmit=async e=>{e.preventDefault();
+  const subject=$("uSub").value,files=[...$("uFile").files];
+  if(!subject)return toast("आधी subject निवडा");if(!files.length)return toast("फाईल निवडा");
+  const btn=$("upGo");btn.disabled=true;let ok=0,bran=0,fail=[],warn=[];
+  const t=+$("uTier").value||0;
+  const meta={university:$("uUni").value,branch:$("uBr").value,year:$("uYr").value,type:$("uTy").value,subject,semester:+$("uSem").value||null,tier:t,is_free:!t};
+  for(let i=0;i<files.length;i++){const f=files[i];btn.textContent=`Uploading ${i+1}/${files.length}…`;
+    if(f.size>MAX){fail.push(f.name+" (20 MB पेक्षा मोठी)");continue}
+    let up=f;
+    if(isPdf(f)||isImg(f)){btn.textContent=`Watermark ${i+1}/${files.length}…`;
+      try{up=isPdf(f)?await brandPdf(f):await brandImage(f);bran++}catch(err){fail.push(f.name+": watermark लागला नाही ("+err.message+") — upload झाली नाही");continue}}
+    const path=crypto.randomUUID()+"-"+f.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+    const{error:ue}=await supabase.storage.from(BUCKET).upload(path,up,{contentType:up.type||"application/octet-stream"});
+    if(ue){fail.push(f.name+": "+ue.message);continue}
+    const{data:pub}=supabase.storage.from(BUCKET).getPublicUrl(path);
+    const{error}=await supabase.from("resources").insert({...meta,title:f.name.replace(/\.[^.]+$/,""),file_path:path,file_url:pub.publicUrl});
+    if(error){await supabase.storage.from(BUCKET).remove([path]);fail.push(f.name+": "+error.message)}else ok++}
+  btn.disabled=false;btn.textContent="Upload";$("uFile").value="";
+  $("upSum").textContent=[...fail.map(x=>"❌ "+x),...warn.map(x=>"⚠️ "+x)].join(" | ");toast(ok+" file(s) uploaded ✓"+(bran?" · 🛡️ "+bran+" file(s) watermarked":""))};
+
+// files list + delete
+let FL=[];
+async function loadFiles(){const{data,error}=await supabase.from("resources").select("*").order("created_at",{ascending:false});
+  if(error)return toast(error.message);FL=data||[];renderFiles()}
+function renderFiles(){const q=$("fs").value.trim().toLowerCase(),ul=$("fl");ul.replaceChildren();
+  const rows=FL.filter(r=>!q||(r.title+" "+r.subject+" "+r.university+" "+r.branch).toLowerCase().includes(q)).slice(0,150);
+  if(!rows.length){ul.append(txt("फाईल नाही","li"));return}
+  for(const r of rows){const li=document.createElement("li"),d=document.createElement("div"),a=txt(r.title,"a");a.href=r.file_url;a.onclick=async e=>{e.preventDefault();const{data,error}=await supabase.storage.from(BUCKET).createSignedUrl(r.file_path,600);if(!data)return toast("File ughadat nahi: "+error.message+" — fix_storage_access.sql chalva");const l=document.createElement("a");l.href=data.signedUrl;l.target="_blank";l.rel="noopener";document.body.append(l);l.click();l.remove()};
+    const s=txt(`${r.university} · ${r.branch} · ${r.year}${r.semester?" · Sem "+ROM[r.semester]:""} · ${r.type} · ${r.subject||""}`,"small");d.append(a,s);
+    const b=txt("Delete","button");b.className="del";b.onclick=()=>del(r,b);li.append(d,b);ul.append(li)}}
+$("fs").oninput=renderFiles;
+async function del(r,b){if(!confirm(`"${r.title}" delete करायची?`))return;b.disabled=true;
+  const{error:e1}=await supabase.storage.from(BUCKET).remove([r.file_path]);if(e1){b.disabled=false;return toast(e1.message)}
+  const{error:e2}=await supabase.from("resources").delete().eq("id",r.id);if(e2){b.disabled=false;return toast(e2.message)}
+  toast("Deleted ✓");loadFiles()}
+
+// payments
+const TN=["","Silver","Gold","Diamond"];
+async function loadPay(){loadPlans();
+  const s=await supabase.rpc("admin_premium_list");const su=$("subs");su.replaceChildren();
+  if(s.error)su.append(txt(s.error.message,"li"));else if(!s.data.length)su.append(txt("कोणतीही active subscription नाही","li"));
+  else for(const r of s.data){const li=document.createElement("li"),d=document.createElement("div");d.append(txt(r.email,"a"),txt(`${TN[r.tier]} · संपते ${new Date(r.expires_at).toLocaleDateString()}`,"small"));
+    const e=txt("+Days","button");e.onclick=async()=>{const n=+prompt("किती दिवस वाढवायचे?","30");if(!n)return;const{error}=await supabase.rpc("admin_grant_sub",{p_email:r.email,p_days:n,p_tier:r.tier});toast(error?error.message:"वाढवले ✓");loadPay()};
+    const x=txt("Remove","button");x.className="del";x.onclick=async()=>{if(!confirm(r.email+" चा Premium काढायचा?"))return;const{error}=await supabase.rpc("admin_remove_sub",{p_email:r.email});toast(error?error.message:"काढला ✓");loadPay()};
+    const b=document.createElement("div");b.className="row";b.append(e,x);li.append(d,b);su.append(li)}
+  const o=await supabase.from("payment_orders").select("*").order("created_at",{ascending:false}).limit(50);
+  $("ords").replaceChildren(...(o.error?[txt(o.error.message+" — admin साठी payment_orders चा SELECT policy लागेल","li")]:(o.data.length?o.data:[null]).map(r=>{if(!r)return txt("order नाही","li");const li=txt(`₹${r.amount_paise/100} · ${r.plan_id} · ${new Date(r.created_at).toLocaleString()} `,"li");const st=txt(r.status);st.className=r.status==="paid"||r.status==="PAID"?"ok":"mu";li.append(st);return li})))}
+$("gForm").onsubmit=async e=>{e.preventDefault();
+  const{error}=await supabase.rpc("admin_grant_sub",{p_email:$("gEm").value.trim(),p_days:+$("gDays").value,p_tier:+$("gTier").value});
+  if(error)return toast(error.message);toast("Premium दिला ✓");$("gForm").reset();loadPay()};
+
+
+// plans (price/days/on-off) — main web "plans" table मधूनच वाचतो
+async function loadPlans(){const{data,error}=await supabase.from("plans").select("*").order("price_paise");const ul=$("plans");ul.replaceChildren();
+  if(error)return ul.append(txt(error.message,"li"));
+  for(const p of data){const li=document.createElement("li");li.style.flexWrap="wrap";
+    const n=txt(p.name,"b"),pr=document.createElement("input"),dy=document.createElement("input"),ac=document.createElement("select"),sv=txt("Save","button");
+    pr.type=dy.type="number";pr.value=p.price_paise/100;dy.value=p.days;pr.title="₹ किंमत";dy.title="दिवस";pr.style.width="90px";dy.style.width="80px";
+    ac.append(new Option("ON",1),new Option("OFF",0));ac.value=p.active?1:0;ac.style.width="80px";
+    sv.onclick=async()=>{const{error}=await supabase.from("plans").update({price_paise:Math.round(+pr.value*100),days:+dy.value,active:ac.value==="1"}).eq("id",p.id);toast(error?error.message:"Saved ✓")};
+    li.append(n,pr,dy,ac,sv);ul.append(li)}}
+
+// students
+let ST=[];async function loadStu(){const{data,error}=await supabase.rpc("admin_students");if(error)return toast(error.message);ST=data||[];rStu()}
+let SF="all";const gm=(to,bcc)=>"https://mail.google.com/mail/?view=cm&fs=1"+(to?"&to="+encodeURIComponent(to):"")+(bcc?"&bcc="+encodeURIComponent(bcc):"")+"&su="+encodeURIComponent("CampusBase");
+let SR=[];function rStu(){const q=$("ss").value.trim().toLowerCase(),ul=$("stl");ul.replaceChildren();
+  SR=ST.filter(x=>(SF==="all"||(SF==="prem"&&x.tier)||(SF==="log"&&x.last_login))&&(!q||Object.values(x).join(" ").toLowerCase().includes(q)));
+  $("sc").textContent=`एकूण ${ST.length} · Login केलेले ${ST.filter(x=>x.last_login).length} · Premium ${ST.filter(x=>x.tier).length} · दाखवले ${SR.length}`;
+  for(const x of SR.slice(0,200)){const li=document.createElement("li"),d=document.createElement("div"),dt=v=>v?new Date(v).toLocaleDateString():"—";
+    d.append(txt((x.name||"—")+(x.tier?" ⭐ "+TN[x.tier]+" (संपते "+dt(x.expires_at)+")":""),"b"),txt(`📧 ${x.email} · 📱 ${x.phone||"—"}`,"small"),txt(`${x.university||""} · ${x.branch||""} · ${x.year||""} · Join ${dt(x.joined)} · शेवटचा login ${dt(x.last_login)}`,"small"));
+    const g=txt("✉ Gmail","button"),r=txt("🔑 Reset","button");r.className="ghost";g.onclick=()=>open(gm(x.email),"_blank","noopener");
+    r.onclick=async()=>{if(!confirm(x.email+" ला password reset mail पाठवायचा?"))return;const{error}=await supabase.auth.resetPasswordForEmail(x.email);toast(error?error.message:"Reset mail पाठवला ✓")};
+    const b=document.createElement("div");b.style.cssText="display:flex;flex-direction:column;gap:6px";b.append(g,r);li.append(d,b);ul.append(li)}}
+[["fAll","all"],["fPrem","prem"],["fLog","log"]].forEach(([id,v])=>$(id).onclick=()=>{SF=v;rStu()});
+$("mAll").onclick=()=>{const e=SR.map(x=>x.email).filter(Boolean);if(!e.length)return;const u=gm("",e.join(","));if(u.length>1900){navigator.clipboard.writeText(e.join(","));toast("यादी मोठी आहे — emails copy केले, Gmail मध्ये BCC मध्ये paste करा");open("https://mail.google.com/mail/?view=cm&fs=1","_blank","noopener")}else open(u,"_blank","noopener")};
+$("cAll").onclick=()=>{navigator.clipboard.writeText(SR.map(x=>x.email).filter(Boolean).join(","));toast(SR.length+" emails copied ✓")};
+$("ss").oninput=rStu;
+// subjects
+async function loadSj(){if(!$("jU").options.length){fill("jU",C.uni);fill("jB",C.br);fill("jY",C.yr);["jU","jB","jY"].forEach(i=>$(i).onchange=loadSj)}
+  const U=$("jU").value,B=$("jB").value,Y=$("jY").value;const{data,error}=await supabase.from("subjects").select("name,semester").eq("university",U).eq("branch",B).eq("year",Y).order("name");
+  const ul=$("sjl");ul.replaceChildren();if(error)return toast(error.message);if(!data.length)ul.append(txt("subject नाही","li"));
+  for(const r of data){const li=document.createElement("li");li.append(txt(r.name+(r.semester?` (Sem ${ROM[r.semester]})`:"")));
+    const e=txt("Edit","button"),x=txt("Delete","button");x.className="del";const b=document.createElement("div");b.className="row";b.append(e,x);
+    const m={university:U,branch:B,year:Y,name:r.name};
+    e.onclick=async()=>{const n=(prompt("नवीन नाव",r.name)||"").trim();if(!n||n===r.name)return;let q=await supabase.from("subjects").update({name:n}).match(m);if(q.error)return toast(q.error.message);
+      await supabase.from("resources").update({subject:n}).match({university:U,branch:B,year:Y,subject:r.name});toast("बदलले ✓");loadSj()};
+    x.onclick=async()=>{if(!confirm(`"${r.name}" delete करायचा? (फाईल्स तशाच राहतात)`))return;const{error}=await supabase.from("subjects").delete().match(m);toast(error?error.message:"Deleted ✓");loadSj()};
+    li.append(b);ul.append(li)}}
+// admins + password
+async function loadAdm(){const{data,error}=await supabase.rpc("admin_list_admins");const ul=$("adl");ul.replaceChildren();if(error)return toast(error.message);
+  for(const r of data){const li=txt(r.email,"li"),x=txt("Remove","button");x.className="del";x.onclick=async()=>{if(!confirm(r.email+" ला admin मधून काढायचे?"))return;const{error}=await supabase.rpc("admin_remove_admin",{p_email:r.email});toast(error?error.message:"काढला ✓");loadAdm()};li.append(x);ul.append(li)}}
+$("adA").onclick=async()=>{const e=$("adE").value.trim();if(!e)return;const{error}=await supabase.rpc("admin_add_admin",{p_email:e});if(error)return toast(error.message);$("adE").value="";toast("Admin जोडला ✓ (त्याचा login account Supabase मध्ये हवा)");loadAdm()};
+$("pwF").onsubmit=async e=>{e.preventDefault();if($("pw1").value!==$("pw2").value)return toast("Password जुळत नाहीत");
+  const{error}=await supabase.auth.updateUser({password:$("pw1").value});toast(error?error.message:"Password बदलला ✓");if(!error)$("pwF").reset()};
+// stats
+async function loadStats(){const{data,error}=await supabase.rpc("admin_stats");const ul=$("stt");ul.replaceChildren();if(error)return toast(error.message);
+  for(const[k,l]of[["students","🎓 एकूण students"],["files","🗂 एकूण फाईल्स"],["subs","⭐ Active subscriptions"],["subjects","📚 Subjects"],["logins","🔐 आतापर्यंत login केलेले"],["active7","🟢 गेल्या 7 दिवसांत active"]]){const li=txt(l,"li"),b=txt(String(data[k]),"b");b.style.fontSize="1.4rem";li.append(b);ul.append(li)}}
+
+// social
+const sUpd=()=>{$("sOut").value=`const SOCIAL={instagram:{on:true,url:"${$("sIg").value.trim()}"},whatsapp:{on:true,url:"${$("sWa").value.trim()}"},telegram:{on:true,url:"${$("sTg").value.trim()}"}};`};
+["sIg","sWa","sTg"].forEach(i=>$(i).oninput=sUpd);sUpd();
+$("sCopy").onclick=()=>{navigator.clipboard.writeText($("sOut").value);toast("Copied ✓")};
+
+async function start(){$("vLogin").hidden=true;$("app").hidden=false;$("nav").hidden=false;$("out").hidden=false;
+  fill("uUni",C.uni);fill("uBr",C.br);fill("uYr",C.yr);fill("uTy",C.ty);fill("uSem",[1,2,3,4,5,6,7,8],ROM.slice(1).map(r=>"Semester "+r));
+  ["uUni","uBr","uYr"].forEach(i=>$(i).onchange=()=>loadSubj());loadSubj()}
+$("pw").addEventListener("keydown",e=>{if(e.key==="Enter")$("go").click()});
+supabase.auth.onAuthStateChange(ev=>{if(ev==="SIGNED_OUT"&&!$("app").hidden)location.reload()});
+(async()=>{if(await isAdmin())start();else{await supabase.auth.signOut();$("vLogin").hidden=false}})();
+</script>
+</body>
+</html>

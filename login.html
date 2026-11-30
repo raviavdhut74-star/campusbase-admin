@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="mr"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>Admin Login · CampusBase</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="admin.css">
+<style>
+body{display:grid;place-items:center;min-height:100vh;padding:20px;background:linear-gradient(rgba(5,10,20,.65),rgba(5,10,20,.75)),url("login-bg-dark.jpg") center/cover no-repeat fixed,#050a14}
+.login-card{width:min(420px,100%);background:var(--panel2);border:1px solid var(--line);border-radius:18px;padding:28px;backdrop-filter:blur(16px);box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.l-head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.l-head img{width:48px;height:48px;border-radius:12px;object-fit:cover;box-shadow:0 0 20px rgba(77,163,255,.35)}
+</style>
+</head><body>
+<div class="login-card">
+  <div class="l-head">
+    <img src="logo.png" alt="CampusBase Logo">
+    <div><h2 style="font-size:1.3rem">CampusBase Admin</h2><small class="mu">Secure Control Console</small></div>
+  </div>
+  <form id="lForm">
+    <label>Admin Email</label>
+    <input id="em" type="email" required autocomplete="email" placeholder="admin@campusbase.in">
+    <label>Password</label>
+    <input id="pw" type="password" required autocomplete="current-password" placeholder="••••••••">
+    <p id="err" style="color:var(--bad);font-size:.88rem;min-height:1.3em;margin:10px 0"></p>
+    <button id="go" class="btn" style="width:100%;padding:12px" type="submit">Login as Admin</button>
+  </form>
+</div>
+<script type="module">
+import { sb, isAdmin, bgCanvas } from "./shell.js";
+bgCanvas();
+if (await isAdmin()) location.replace("dashboard.html");
+const form = document.getElementById("lForm"), err = document.getElementById("err"), go = document.getElementById("go");
+form.onsubmit = async (e) => {
+  e.preventDefault(); err.textContent = ""; go.disabled = true; go.textContent = "Checking…";
+  const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("em").value.trim(), password: document.getElementById("pw").value });
+  if (error) { err.textContent = "Email kinva password chukicha ahe."; go.disabled = false; go.textContent = "Login as Admin"; return; }
+  if (!(await isAdmin())) { await sb.auth.signOut(); err.textContent = "Ha account admin nahi."; go.disabled = false; go.textContent = "Login as Admin"; return; }
+  location.replace("dashboard.html");
+};
+</script>
+</body></html>
