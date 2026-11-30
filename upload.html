@@ -4,14 +4,20 @@
 <title>Files · CampusBase Admin</title><link rel="icon" type="image/png" href="logo.png"><link rel="stylesheet" href="admin.css">
 </head><body>
 <script type="module">
-import { boot, sb, h, fill, toast, ic, C, ROM, BUCKET } from "./shell.js";
+import { boot, sb, h, fn, fill, toast, ic, C, ROM, BUCKET } from "./shell.js";
 import { brandFile, isBrandable } from "./brand.js?v=3";
-const view = await boot("upload", "Study material", "Notes manually upload kara — watermark aaponaap lagto.");
-const MAX = 20 * 1024 * 1024;
+const view = await boot("upload", "Study material", "Notes upload kara — watermark lagun Cloudinary / ImageKit var save hotat.");
+const MAX = 25 * 1024 * 1024;
 
 const sel = (opts, labels) => { const s = h("select"); fill(s, opts, labels); return s; };
 const uUni = sel(C.uni), uBr = sel(C.br), uYr = sel(C.yr), uSem = sel([1, 2, 3, 4, 5, 6, 7, 8], ROM.slice(1).map((r) => "Semester " + r)), uTy = sel(C.ty), uSub = h("select");
 const uTier = h("select", null, [[0, "Free"], [1, "🥈 Silver"], [2, "🥇 Gold"], [3, "💎 Diamond"]].map(([v, l]) => new Option(l, v)));
+const uDest = h("select", null, [
+  ["auto", "⚡ Auto (PDF → Cloudinary, Images → ImageKit)"],
+  ["cloudinary", "☁️ Cloudinary (25 GB Storage)"],
+  ["imagekit", "🖼️ ImageKit (ik.imagekit.io/campusbase)"],
+  ["supabase", "🗄️ Supabase Storage (Backup)"]
+].map(([v, l]) => new Option(l, v)));
 const uFile = h("input", { type: "file", multiple: true }), sum = h("p", { class: "hint" });
 const newSub = h("textarea", { rows: 3, placeholder: "Ek oli = ek subject" }), newRow = h("div", { hidden: true }, newSub);
 
@@ -34,33 +40,89 @@ const saveS = h("button", { type: "button", class: "btn sm", style: "margin-top:
 } }, "Add subjects");
 newRow.append(saveS);
 
+async function uploadToCloudinary(file, folder) {
+  const auth = await fn("cloudinary-auth", { folder });
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("api_key", auth.apiKey);
+  fd.append("timestamp", String(auth.timestamp));
+  fd.append("signature", auth.signature);
+  fd.append("folder", auth.folder);
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${auth.cloudName}/auto/upload`, { method: "POST", body: fd });
+  const data = await res.json();
+  if (!res.ok || data.error) throw new Error(data.error?.message || "Cloudinary upload failed");
+  return data.secure_url;
+}
+
+async function uploadToImageKit(file, safeName, folder) {
+  const auth = await fn("imagekit-auth", {});
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("fileName", safeName);
+  fd.append("folder", "/" + folder);
+  fd.append("publicKey", auth.publicKey);
+  fd.append("signature", auth.signature);
+  fd.append("expire", String(auth.expire));
+  fd.append("token", auth.token);
+  const res = await fetch("https://upload.imagekit.io/api/v1/files/upload", { method: "POST", body: fd });
+  const data = await res.json();
+  if (!res.ok || data.message) throw new Error(data.message || "ImageKit upload failed");
+  return data.url;
+}
+
 const upBtn = h("button", { class: "btn", style: "margin-top:16px", onclick: async () => {
   const subject = uSub.value, files = [...uFile.files];
   if (!subject) return toast("Adhi subject nivda"); if (!files.length) return toast("File nivda");
   upBtn.disabled = true; let ok = 0, bran = 0; const fail = [];
   const t = +uTier.value || 0, meta = { university: uUni.value, branch: uBr.value, year: uYr.value, type: uTy.value, subject, semester: +uSem.value || null, tier: t, is_free: !t };
+  const folder = `campusbase/${uUni.value}/${uBr.value}/${uYr.value}`.replace(/[^a-zA-Z0-9/_-]/g, "_");
+
   for (let i = 0; i < files.length; i++) {
     const f = files[i]; upBtn.textContent = `Uploading ${i + 1}/${files.length}…`;
-    if (f.size > MAX) { fail.push(f.name + " (20 MB peksha mothi)"); continue; }
+    if (f.size > MAX) { fail.push(f.name + " (25 MB peksha mothi)"); continue; }
     let up = f;
-    if (isBrandable(f)) { try { up = await brandFile(f); bran++; } catch (e) { fail.push(`${f.name}: watermark lagla nahi (${e.message}) — upload zali nahi`); continue; } }
-    const path = crypto.randomUUID() + "-" + f.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const { error: ue } = await sb.storage.from(BUCKET).upload(path, up, { contentType: up.type || "application/octet-stream" });
-    if (ue) { fail.push(f.name + ": " + ue.message); continue; }
-    const { data: pub } = sb.storage.from(BUCKET).getPublicUrl(path);
-    const { error } = await sb.from("resources").insert({ ...meta, title: f.name.replace(/\.[^.]+$/, ""), file_path: path, file_url: pub.publicUrl });
-    if (error) { await sb.storage.from(BUCKET).remove([path]); fail.push(f.name + ": " + error.message); } else ok++;
+    if (isBrandable(f)) { try { up = await brandFile(f); bran++; } catch (e) { fail.push(`${f.name}: watermark lagla nahi (${e.message})`); continue; } }
+    const safeName = crypto.randomUUID() + "-" + f.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+
+    let target = uDest.value;
+    if (target === "auto") target = /^image\//i.test(up.type) ? "imagekit" : "cloudinary";
+
+    try {
+      let filePath = "", fileUrl = "";
+      if (target === "cloudinary") {
+        fileUrl = await uploadToCloudinary(up, folder);
+        filePath = fileUrl;
+      } else if (target === "imagekit") {
+        fileUrl = await uploadToImageKit(up, safeName, folder);
+        filePath = fileUrl;
+      } else {
+        const { error: ue } = await sb.storage.from(BUCKET).upload(safeName, up, { contentType: up.type || "application/octet-stream" });
+        if (ue) throw new Error(ue.message);
+        const { data: pub } = sb.storage.from(BUCKET).getPublicUrl(safeName);
+        filePath = safeName;
+        fileUrl = pub.publicUrl;
+      }
+
+      const { error } = await sb.from("resources").insert({ ...meta, title: f.name.replace(/\.[^.]+$/, ""), file_path: filePath, file_url: fileUrl });
+      if (error) throw new Error(error.message);
+      ok++;
+    } catch (err) {
+      fail.push(f.name + ": " + (err.message || err));
+    }
   }
   upBtn.disabled = false; upBtn.textContent = "Upload"; uFile.value = "";
-  sum.textContent = fail.map((x) => "❌ " + x).join(" | "); toast(ok + " file(s) upload zali ✓" + (bran ? " · 🛡️ " + bran + " watermark" : "")); loadFiles();
+  sum.textContent = fail.map((x) => "❌ " + x).join(" | ");
+  toast(ok + " file(s) upload zali ✓" + (bran ? " · 🛡️ " + bran + " watermark" : ""));
+  loadFiles();
 } }, "Upload");
 
 view.append(h("div", { class: "panel" }, h("h2", null, ic("up"), "Upload files"),
   h("div", { class: "f2" }, h("div", null, h("label", null, "University"), uUni), h("div", null, h("label", null, "Branch"), uBr), h("div", null, h("label", null, "Year"), uYr), h("div", null, h("label", null, "Semester"), uSem)),
   h("div", { class: "f2" }, h("div", null, h("label", null, "Type"), uTy), h("div", null, h("label", null, "Access"), uTier)),
+  h("label", null, "Storage Destination (Cloudinary / ImageKit)"), uDest,
   h("label", null, "Subject"), h("div", { class: "row" }, h("div", { class: "grow" }, uSub), h("button", { type: "button", class: "btn ghost sm", onclick: () => (newRow.hidden = !newRow.hidden) }, "＋ New")), newRow,
-  h("label", null, "Files (PDF / image / doc, max 20 MB each)"), uFile,
-  h("p", { class: "hint" }, "🛡️ PDF ani photos var trademark seal lagto; PDF chya shevti “All Rights Reserved” page jodle jate."), upBtn, sum));
+  h("label", null, "Files (PDF / image / doc, max 25 MB each)"), uFile,
+  h("p", { class: "hint" }, "🛡️ PDF ani photos var trademark seal lagto; Auto mode madhe PDF Cloudinary var ani Images ImageKit var save hotat."), upBtn, sum));
 
 // ---- list ----
 let FL = [];
@@ -70,15 +132,29 @@ async function loadFiles() { const { data, error } = await sb.from("resources").
 function drawFiles() {
   const q = fs.value.trim().toLowerCase();
   const rows = FL.filter((r) => !q || (r.title + " " + r.subject + " " + r.university + " " + r.branch).toLowerCase().includes(q)).slice(0, 150);
-  fl.replaceChildren(...(rows.length ? rows.map((r) => h("li", null,
-    h("div", null, h("a", { href: "#", onclick: async (e) => { e.preventDefault(); const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(r.file_path, 600); if (!data) return toast("File ughadat nahi: " + error.message); open(data.signedUrl, "_blank", "noopener"); } }, r.title),
-      h("small", null, `${r.university} · ${r.branch} · ${r.year}${r.semester ? " · Sem " + ROM[r.semester] : ""} · ${r.type} · ${r.subject || ""}`)),
-    h("button", { class: "btn danger sm", onclick: async (e) => {
-      if (!confirm(`"${r.title}" delete karaycha?`)) return; e.target.disabled = true;
-      const { error: e1 } = await sb.storage.from(BUCKET).remove([r.file_path]); if (e1) { e.target.disabled = false; return toast(e1.message); }
-      const { error: e2 } = await sb.from("resources").delete().eq("id", r.id); if (e2) { e.target.disabled = false; return toast(e2.message); }
-      toast("Deleted ✓"); loadFiles();
-    } }, "Delete"))) : [h("li", { class: "empty" }, "File nahi.")]));
+  fl.replaceChildren(...(rows.length ? rows.map((r) => {
+    const isExt = /^https?:\/\//i.test(r.file_path || "");
+    const tag = r.file_path?.includes("cloudinary.com") ? " · ☁️ Cloudinary" : r.file_path?.includes("imagekit.io") ? " · 🖼️ ImageKit" : "";
+    return h("li", null,
+      h("div", null, h("a", { href: "#", onclick: async (e) => {
+        e.preventDefault();
+        if (isExt) { open(r.file_url || r.file_path, "_blank", "noopener"); return; }
+        const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(r.file_path, 600);
+        if (!data) return toast("File ughadat nahi: " + error.message);
+        open(data.signedUrl, "_blank", "noopener");
+      } }, r.title),
+        h("small", null, `${r.university} · ${r.branch} · ${r.year}${r.semester ? " · Sem " + ROM[r.semester] : ""} · ${r.type} · ${r.subject || ""}${tag}`)),
+      h("button", { class: "btn danger sm", onclick: async (e) => {
+        if (!confirm(`"${r.title}" delete karaycha?`)) return; e.target.disabled = true;
+        if (!isExt) {
+          const { error: e1 } = await sb.storage.from(BUCKET).remove([r.file_path]);
+          if (e1) { e.target.disabled = false; return toast(e1.message); }
+        }
+        const { error: e2 } = await sb.from("resources").delete().eq("id", r.id);
+        if (e2) { e.target.disabled = false; return toast(e2.message); }
+        toast("Deleted ✓"); loadFiles();
+      } }, "Delete"));
+  }) : [h("li", { class: "empty" }, "File nahi.")]));
 }
 loadSubj(); loadFiles();
 </script>
