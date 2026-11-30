@@ -5,39 +5,97 @@
 </head><body>
 <script type="module">
 import { boot, sb, h, fn, toast, ic } from "./shell.js";
-const view = await boot("settings", "Settings", "Admins, password ani AI connection.");
+const view = await boot("settings", "Settings", "Admins, password reset ani AI connection.");
 
-// ---- AI health ----
+function pwBox(placeholder) {
+  const inp = h("input", { type: "password", minlength: 6, required: true, placeholder, style: "padding-right:42px;margin-bottom:0" });
+  const btn = h("button", {
+    type: "button",
+    style: "position:absolute;right:8px;background:none;border:none;color:var(--mu,#9fb3c8);cursor:pointer;padding:6px;font-size:.9rem",
+    title: "Show / Hide Password",
+    onclick: () => { const s = inp.type === "password"; inp.type = s ? "text" : "password"; btn.textContent = s ? "🙈" : "👁️"; }
+  }, "👁️");
+  return { inp, wrap: h("div", { style: "position:relative;display:flex;align-items:center;margin-bottom:10px" }, inp, btn) };
+}
+
+// ---- 1) Admin Password Reset (Select Gmail & Set New Password) ----
+const admSel = h("select");
+const np1 = pwBox("Navin Password (New Password)");
+const np2 = pwBox("Punha Navin Password (Confirm New Password)");
+const resetBtn = h("button", {
+  type: "button",
+  class: "btn",
+  onclick: async () => {
+    const email = admSel.value;
+    if (!email) return toast("Adhi Admin Gmail nivda");
+    if (np1.inp.value.length < 6) return toast("Password kamit kami 6 akshari pahije");
+    if (np1.inp.value !== np2.inp.value) return toast("Donhi password sarkhe nahit!");
+    resetBtn.disabled = true; resetBtn.textContent = "Updating…";
+    const { error } = await sb.rpc("admin_set_admin_password", { p_email: email, p_new_password: np1.inp.value });
+    resetBtn.disabled = false; resetBtn.textContent = "Change Admin Password";
+    if (error) return toast("Error: " + error.message);
+    np1.inp.value = ""; np2.inp.value = "";
+    toast(email + " cha password badalla ✓");
+  }
+}, "Change Admin Password");
+
+view.append(h("div", { class: "panel" },
+  h("h2", null, ic("cog"), "Reset Admin Password (Select Gmail)"),
+  h("p", { class: "mu", style: "margin-top:0" }, "Kontya hi admin cha Gmail nivdun tyacha navin password ithe set kara:"),
+  h("label", null, "Select Admin Gmail"),
+  admSel,
+  h("label", null, "New Password"),
+  np1.wrap,
+  h("label", null, "Confirm New Password"),
+  np2.wrap,
+  resetBtn
+));
+
+// ---- 2) Admins List & Add/Remove ----
+const adl = h("ul", { class: "list" }), adE = h("input", { type: "email", placeholder: "navin admin gmail" });
+async function loadAdm() {
+  const { data, error } = await sb.rpc("admin_list_admins");
+  if (error) return toast(error.message);
+  const rows = data || [];
+  admSel.replaceChildren(...rows.map((r) => new Option(r.email, r.email)));
+  adl.replaceChildren(...rows.map((r) => h("li", { style: "align-items:center" },
+    h("span", null, r.email),
+    h("button", { class: "btn danger sm", onclick: async () => {
+      if (!confirm(r.email + " la admin madhun kadhaycha?")) return;
+      const { error } = await sb.rpc("admin_remove_admin", { p_email: r.email });
+      toast(error ? error.message : "Kadhla ✓"); loadAdm();
+    } }, "Remove")
+  )));
+}
+view.append(h("div", { class: "panel" },
+  h("h2", null, ic("users"), "Admins"),
+  adl,
+  h("label", null, "Navin admin Gmail add kara"),
+  h("div", { class: "row" },
+    h("div", { class: "grow" }, adE),
+    h("button", { class: "btn", onclick: async () => {
+      if (!adE.value.trim()) return;
+      const { error } = await sb.rpc("admin_add_admin", { p_email: adE.value.trim() });
+      if (error) return toast(error.message);
+      adE.value = ""; toast("Admin jodla ✓ (tyacha password varun set kara)"); loadAdm();
+    } }, "Add")
+  )
+));
+
+// ---- 3) AI health ----
 const out = h("p", { class: "hint mono" });
-view.append(h("div", { class: "panel" }, h("h2", null, ic("term"), "AI connection check"),
+view.append(h("div", { class: "panel" },
+  h("h2", null, ic("term"), "AI connection check"),
   h("p", { class: "mu", style: "margin-top:0" }, "Cloud AI chalu ahe ka te tapasa (kon-ta provider uttar det ahe te dakhavto)."),
   h("button", { class: "btn", onclick: async (e) => {
     e.target.disabled = true; out.textContent = "Testing…";
     try { const r = await fn("admin-command", { action: "draft", language: "English", kind: "custom", goal: "Say hello in 5 words" }); out.textContent = `✓ Working via ${r.provider} → “${r.text}”`; }
     catch (err) { out.textContent = "✗ " + err.message; }
     e.target.disabled = false;
-  } }, "Test AI"), out));
+  } }, "Test AI"),
+  out
+));
 
-// ---- admins ----
-const adl = h("ul", { class: "list" }), adE = h("input", { type: "email", placeholder: "navin admin email" });
-async function loadAdm() {
-  const { data, error } = await sb.rpc("admin_list_admins"); if (error) return toast(error.message);
-  adl.replaceChildren(...data.map((r) => h("li", { style: "align-items:center" }, h("span", null, r.email),
-    h("button", { class: "btn danger sm", onclick: async () => { if (!confirm(r.email + " la admin madhun kadhaycha?")) return; const { error } = await sb.rpc("admin_remove_admin", { p_email: r.email }); toast(error ? error.message : "Kadhla ✓"); loadAdm(); } }, "Remove"))));
-}
-view.append(h("div", { class: "panel" }, h("h2", null, ic("users"), "Admins"), adl,
-  h("label", null, "Navin admin email (max 2 admins)"), h("div", { class: "row" }, h("div", { class: "grow" }, adE),
-    h("button", { class: "btn", onclick: async () => { if (!adE.value.trim()) return; const { error } = await sb.rpc("admin_add_admin", { p_email: adE.value.trim() }); if (error) return toast(error.message); adE.value = ""; toast("Admin jodla ✓ (tyacha login account Supabase madhe pahije)"); loadAdm(); } }, "Add"))));
-
-// ---- password ----
-const p1 = h("input", { type: "password", minlength: 8, required: true, autocomplete: "new-password" }), p2 = h("input", { type: "password", required: true, autocomplete: "new-password" });
-view.append(h("form", { class: "panel", onsubmit: async (e) => {
-  e.preventDefault(); if (p1.value !== p2.value) return toast("Password jul-t nahit"); if (p1.value.length < 8) return toast("Kimaan 8 characters");
-  const { error } = await sb.auth.updateUser({ password: p1.value }); toast(error ? error.message : "Password badalla ✓"); if (!error) e.target.reset();
-} }, h("h2", null, ic("cog"), "Maza password badla"), h("label", null, "Navin password (8+)"), p1, h("label", null, "Parat taka"), p2, h("button", { class: "btn", style: "margin-top:14px" }, "Change password")));
-
-view.append(h("div", { class: "panel" }, h("h2", null, ic("tool"), "Classic tools"),
-  h("p", { class: "mu", style: "margin-top:0" }, "Subjects edit/delete ani Social links sadhya junya panel madhe ahet."), h("a", { class: "btn ghost", href: "classic.html" }, "Open classic panel")));
 loadAdm();
 </script>
 </body></html>

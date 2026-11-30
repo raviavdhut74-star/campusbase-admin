@@ -9,6 +9,11 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px;background:li
 .login-card{width:min(420px,100%);background:var(--panel2);border:1px solid var(--line);border-radius:18px;padding:28px;backdrop-filter:blur(16px);box-shadow:0 24px 60px rgba(0,0,0,.55)}
 .l-head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
 .l-head img{width:48px;height:48px;border-radius:12px;object-fit:cover;box-shadow:0 0 20px rgba(77,163,255,.35)}
+.pw-wrap{position:relative;display:flex;align-items:center}
+.pw-wrap input{padding-right:44px;margin-bottom:0}
+.eye-btn{position:absolute;right:10px;background:none;border:none;color:var(--mu,#9fb3c8);cursor:pointer;padding:6px;display:grid;place-items:center;border-radius:8px}
+.eye-btn:hover{color:#fff;background:rgba(255,255,255,.08)}
+.eye-btn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 </style>
 </head><body>
 <div class="login-card">
@@ -20,7 +25,13 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px;background:li
     <label>Admin Email</label>
     <input id="em" type="email" required autocomplete="email" placeholder="admin@campusbase.in">
     <label>Password</label>
-    <input id="pw" type="password" required autocomplete="current-password" placeholder="••••••••">
+    <div class="pw-wrap">
+      <input id="pw" type="password" required autocomplete="current-password" placeholder="••••••••">
+      <button type="button" id="togglePw" class="eye-btn" aria-label="Show password" title="Password पहा / लपवा">
+        <svg id="eyeOpen" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+        <svg id="eyeClosed" viewBox="0 0 24 24" style="display:none"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+      </button>
+    </div>
     <p id="err" style="color:var(--bad);font-size:.88rem;min-height:1.3em;margin:10px 0"></p>
     <button id="go" class="btn" style="width:100%;padding:12px" type="submit">Login as Admin</button>
   </form>
@@ -29,12 +40,24 @@ body{display:grid;place-items:center;min-height:100vh;padding:20px;background:li
 import { sb, isAdmin, bgCanvas } from "./shell.js";
 bgCanvas();
 if (await isAdmin()) location.replace("dashboard.html");
+
+const pwInp = document.getElementById("pw");
+const togglePw = document.getElementById("togglePw");
+const eyeOpen = document.getElementById("eyeOpen");
+const eyeClosed = document.getElementById("eyeClosed");
+togglePw.onclick = () => {
+  const show = pwInp.type === "password";
+  pwInp.type = show ? "text" : "password";
+  eyeOpen.style.display = show ? "none" : "block";
+  eyeClosed.style.display = show ? "block" : "none";
+};
+
 const form = document.getElementById("lForm"), err = document.getElementById("err"), go = document.getElementById("go");
 form.onsubmit = async (e) => {
   e.preventDefault(); err.textContent = ""; go.disabled = true; go.textContent = "Checking…";
-  const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("em").value.trim(), password: document.getElementById("pw").value });
-  if (error) { err.textContent = "Email kinva password chukicha ahe."; go.disabled = false; go.textContent = "Login as Admin"; return; }
-  if (!(await isAdmin())) { await sb.auth.signOut(); err.textContent = "Ha account admin nahi."; go.disabled = false; go.textContent = "Login as Admin"; return; }
+  const { error } = await sb.auth.signInWithPassword({ email: document.getElementById("em").value.trim(), password: pwInp.value });
+  if (error) { err.textContent = "Email kinva password chukicha ahe (" + error.message + ")"; go.disabled = false; go.textContent = "Login as Admin"; return; }
+  if (!(await isAdmin())) { await sb.auth.signOut(); err.textContent = "Ha account admin nahi (admins table madhe nahi)."; go.disabled = false; go.textContent = "Login as Admin"; return; }
   location.replace("dashboard.html");
 };
 </script>
