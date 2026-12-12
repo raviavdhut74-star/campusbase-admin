@@ -13,6 +13,8 @@ const boxes = C.br.map((b) => h("input", { type: "checkbox", value: b }));
 boxes[C.br.indexOf("Computer")].checked = true;
 const picked = () => boxes.filter((x) => x.checked).map((x) => x.value);
 const names = h("textarea", { rows: 5, placeholder: "Ek oliwar ek subject" });
+const replace = h("input", { type: "checkbox", style: "width:auto" });
+let shown = [];
 const list = h("ul", { class: "list" }), report = h("p", { class: "hint" });
 
 function semOpts() {
@@ -22,6 +24,7 @@ function semOpts() {
 let token = 0;
 async function load() {
   const my = ++token, br = picked();
+  shown = [];
   if (!br.length) return list.replaceChildren(h("li", { class: "empty" }, "Branch nivda."));
   const { data, error } = await sb.from("subjects").select("id,name,branch,semester").eq("university", uni.value).eq("year", yr.value).in("branch", br).order("branch").order("name");
   if (my !== token) return;
@@ -31,6 +34,7 @@ async function load() {
   if (my !== token) return;
   if (res.error) return toast(res.error.message);
   const count = (r) => res.data.filter((f) => f.branch === r.branch && (f.subject || "").toLowerCase() === r.name.toLowerCase()).length;
+  shown = rows;
   const empty = rows.filter((r) => !count(r)).length;
   report.textContent = rows.length ? `${rows.length} paiki ${empty} subject madhe ajun ekahi file nahi.` : "";
   list.replaceChildren(...(rows.length ? rows.map((r) => h("li", null,
@@ -47,14 +51,12 @@ const add = h("button", { class: "btn", style: "margin-top:12px", onclick: async
   const br = picked(), ns = [...new Set(names.value.split("\n").map((s) => s.trim().replace(/\s+/g, " ").slice(0, 80)).filter(Boolean))];
   if (!br.length) return toast("Branch nivda");
   if (!ns.length) return toast("Subject naav lihaa");
-  add.disabled = true; let ok = 0, dup = 0, err = "";
-  for (const branch of br) for (const name of ns) {
-    const { error } = await sb.from("subjects").insert({ university: uni.value, branch, year: yr.value, semester: +sem.value, name });
-    if (!error) ok++; else if (/duplicate|unique/i.test(error.message)) dup++; else err = error.message;
-  }
+  add.disabled = true;
+  try {
+    const ok = await insert(br, ns);
+    if (ok !== null) { names.value = ""; toast(ok + " subject add zale"); }
+  } catch (e) { toast(e.message); }
   add.disabled = false;
-  if (!err) names.value = "";
-  toast(err || ok + " subject add zale" + (dup ? ", " + dup + " aadhich hote" : ""));
   load();
 } }, "Add subjects");
 
@@ -101,7 +103,8 @@ photo.onchange = async () => {
       if (s) { yr.value = C.yr[Math.floor((s - 1) / 2)]; semOpts(); sem.value = s; }
       const where = `${yr.value}, Semester ${ROM[+sem.value]}, ${br.join(", ")}`;
       const warn = s ? "" : "\n\nSemester vachta aala nahi, nivadlela vaparla aahe.";
-      if (confirm(`${where}\n\n${found.join("\n")}${warn}\n\nHe subjects add karu?`)) { total += await insert(br, found); }
+      const n = confirm(`${where}\n\n${found.join("\n")}${warn}\n\nHe subjects ${replace.checked ? "ni june replace karu" : "add karu"}?`) ? await insert(br, found) : null;
+      if (n !== null) total += n;
       else { names.value = found.join("\n"); notes.push("Add kele nahit; naave box madhe aahet"); }
     }
     status.textContent = [total + " subject add zale.", ...notes].join(" ");
@@ -115,14 +118,43 @@ photo.onchange = async () => {
   }
 };
 
+// Returns the number added, or null if the person cancels.
 async function insert(br, list) {
+  const scope = { university: uni.value, year: yr.value }, term = +sem.value;
+  let gone = [], moved = [];
+  if (replace.checked) {
+    const { data, error } = await sb.from("subjects").select("id,name,branch,semester").match(scope).in("branch", br);
+    if (error) throw new Error(error.message);
+    const keep = new Set(list.map((n) => n.toLowerCase()));
+    gone = data.filter((r) => r.semester === term && !keep.has(r.name.toLowerCase()));
+    moved = data.filter((r) => r.semester !== term && keep.has(r.name.toLowerCase()));
+    if (gone.length && !confirm(`He ${gone.length} june subject kadhle jatil:\n\n${gone.map((r) => r.name + " (" + r.branch + ")").join("\n")}\n\nReplace karu?`)) return null;
+    await remove(moved);
+  }
   let ok = 0;
   for (const branch of br) for (const name of list) {
-    const { error } = await sb.from("subjects").insert({ university: uni.value, branch, year: yr.value, semester: +sem.value, name });
+    const { error } = await sb.from("subjects").insert({ ...scope, branch, semester: term, name });
     if (!error) ok++; else if (!/duplicate|unique/i.test(error.message)) throw new Error(error.message);
   }
+  await remove(gone);
   return ok;
 }
+
+async function remove(rows) {
+  if (!rows.length) return;
+  const { error } = await sb.from("subjects").delete().in("id", rows.map((r) => r.id));
+  if (error) throw new Error(error.message);
+}
+
+const delAll = h("button", { class: "btn danger sm", style: "margin-bottom:10px", onclick: async () => {
+  const rows = shown.slice();
+  if (!rows.length) return toast("Delete karayla subject nahi");
+  if (!confirm(`Khalchya yaditil sagle ${rows.length} subject delete karayche?\n${yr.value}, Semester ${ROM[+sem.value]}, ${picked().join(", ")}`)) return;
+  delAll.disabled = true;
+  try { await remove(rows); toast(rows.length + " subject delete zale"); } catch (e) { toast(e.message); }
+  delAll.disabled = false;
+  load();
+} }, "Delete all");
 
 uni.onchange = sem.onchange = load;
 yr.onchange = () => { semOpts(); load(); };
@@ -134,9 +166,10 @@ view.append(
     h("div", { class: "f2" }, h("div", null, h("label", null, "University"), uni), h("div", null, h("label", null, "Year"), yr), h("div", null, h("label", null, "Semester"), sem)),
     h("label", null, "Branch (ek kiva jast)"),
     h("div", { style: "display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:12px" }, boxes.map((x) => h("label", { style: "display:flex;gap:6px;align-items:center;width:auto;margin:0" }, x, x.value))),
+    h("label", { style: "display:flex;gap:8px;align-items:center" }, replace, "Replace: june subject kadhun navin taka"),
     h("label", null, "Curriculum table che photo"), photo, status,
     h("label", null, "Subjects"), names, add),
-  h("div", { class: "panel" }, h("h2", null, "Aadhiche subjects"), report, list));
+  h("div", { class: "panel" }, h("h2", null, "Aadhiche subjects"), report, delAll, list));
 boxes.forEach((x) => (x.style.width = "auto"));
 load();
 </script>
