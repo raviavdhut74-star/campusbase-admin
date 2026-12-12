@@ -4,6 +4,7 @@
 <title>Subjects · CampusBase Admin</title><link rel="icon" type="image/png" href="logo.png"><link rel="stylesheet" href="admin.css">
 </head><body>
 <script type="module">
+import { nameCells, cleanName, semesterOf } from "./table.js";
 import { boot, sb, h, fill, toast, ic, C, ROM } from "./shell.js";
 const view = await boot("subjects", "Subjects", "Branch, year ani semester nivda, mag subject add kara.");
 const sel = (opts) => { const s = h("select"); fill(s, opts); return s; };
@@ -51,6 +52,72 @@ const add = h("button", { class: "btn", style: "margin-top:12px", onclick: async
   load();
 } }, "Add subjects");
 
+// ---- photo -> subjects (OCR runs in the browser) ----
+const photo = h("input", { type: "file", accept: "image/*", multiple: true });
+const status = h("p", { class: "hint" }, "Curriculum tables che saral photo nivda (ekapeksha jast chalatil). Subject vachun, vicharun add hotil.");
+
+async function toCanvas(src, box, scale, pad = 0) {
+  const c = document.createElement("canvas");
+  c.width = Math.round(box.w * scale) + pad * 2; c.height = Math.round(box.h * scale) + pad * 2;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(src, box.x, box.y, box.w, box.h, pad, pad, c.width - pad * 2, c.height - pad * 2);
+  return c;
+}
+
+photo.onchange = async () => {
+  const files = [...photo.files], br = picked();
+  if (!files.length) return;
+  if (!br.length) { photo.value = ""; return toast("Adhi branch nivda"); }
+  photo.disabled = add.disabled = true;
+  let worker, total = 0;
+  const notes = [];
+  try {
+    const { default: T } = await import("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.esm.min.js");
+    worker = await T.createWorker("eng");
+    for (const [i, f] of files.entries()) {
+      status.textContent = `Photo ${i + 1}/${files.length} vachat aahe…`;
+      const img = await createImageBitmap(f);
+      const full = await toCanvas(img, { x: 0, y: 0, w: img.width, h: img.height }, Math.min(1, 1800 / img.width));
+      const { width: w, height: ht } = full;
+      const px = full.getContext("2d").getImageData(0, 0, w, ht).data;
+      await worker.setParameters({ tessedit_pageseg_mode: "3" });
+      const head = await worker.recognize(await toCanvas(full, { x: 0, y: 0, w, h: ht * 0.15 }, 2));
+      const s = semesterOf(head.data.text);
+      const found = [];
+      await worker.setParameters({ tessedit_pageseg_mode: "6" });
+      for (const cell of nameCells(px, w, ht)) {
+        const { data } = await worker.recognize(await toCanvas(full, cell, Math.max(1, 2900 / w), 20));
+        const n = cleanName(data.text, s || +sem.value);
+        if (n) found.push(n);
+      }
+      if (!found.length) { notes.push(f.name + ": table olakhta aala nahi"); continue; }
+      if (s) { yr.value = C.yr[Math.floor((s - 1) / 2)]; semOpts(); sem.value = s; }
+      const where = `${yr.value}, Semester ${ROM[+sem.value]}, ${br.join(", ")}`;
+      const warn = s ? "" : "\n\nSemester vachta aala nahi, nivadlela vaparla aahe.";
+      if (confirm(`${where}\n\n${found.join("\n")}${warn}\n\nHe subjects add karu?`)) { total += await insert(br, found); }
+      else { names.value = found.join("\n"); notes.push("Add kele nahit; naave box madhe aahet"); }
+    }
+    status.textContent = [total + " subject add zale.", ...notes].join(" ");
+  } catch (e) {
+    status.textContent = "Photo vachta aali nahi: " + e.message;
+  } finally {
+    if (worker) await worker.terminate();
+    photo.disabled = add.disabled = false;
+    photo.value = "";
+    load();
+  }
+};
+
+async function insert(br, list) {
+  let ok = 0;
+  for (const branch of br) for (const name of list) {
+    const { error } = await sb.from("subjects").insert({ university: uni.value, branch, year: yr.value, semester: +sem.value, name });
+    if (!error) ok++; else if (!/duplicate|unique/i.test(error.message)) throw new Error(error.message);
+  }
+  return ok;
+}
+
 uni.onchange = sem.onchange = load;
 yr.onchange = () => { semOpts(); load(); };
 boxes.forEach((x) => (x.onchange = load));
@@ -61,6 +128,7 @@ view.append(
     h("div", { class: "f2" }, h("div", null, h("label", null, "University"), uni), h("div", null, h("label", null, "Year"), yr), h("div", null, h("label", null, "Semester"), sem)),
     h("label", null, "Branch (ek kiva jast)"),
     h("div", { style: "display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:12px" }, boxes.map((x) => h("label", { style: "display:flex;gap:6px;align-items:center;width:auto;margin:0" }, x, x.value))),
+    h("label", null, "Curriculum table che photo"), photo, status,
     h("label", null, "Subjects"), names, add),
   h("div", { class: "panel" }, h("h2", null, "Aadhiche subjects"), list));
 boxes.forEach((x) => (x.style.width = "auto"));
