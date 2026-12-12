@@ -6,6 +6,7 @@
 <script type="module">
 import { boot, sb, h, fn, fill, toast, ic, C, ROM, BUCKET } from "./shell.js";
 import { brandFile, isBrandable } from "./brand.js?v=3";
+import { guessSubject, guessType } from "./guess.js";
 const view = await boot("upload", "Study material", "Notes upload kara — watermark lagun Cloudinary / ImageKit var save hotat.");
 const MAX = 25 * 1024 * 1024;
 
@@ -70,11 +71,30 @@ async function uploadToImageKit(file, safeName, folder) {
   return data.url;
 }
 
+let SUBS = [];
+async function guesses(files) {
+  const { data, error } = await sb.from("subjects").select("name,semester").eq("university", uUni.value).eq("branch", uBr.value).eq("year", uYr.value);
+  if (error) toast(error.message);
+  SUBS = data || [];
+  return files.map((f) => {
+    const subject = guessSubject(f.name, SUBS.map((r) => r.name)) || uSub.value;
+    return { subject, type: guessType(f.name) || uTy.value, semester: SUBS.find((r) => r.name === subject)?.semester || +uSem.value || null };
+  });
+}
+async function preview() {
+  const files = [...uFile.files], g = await guesses(files);
+  sum.style.whiteSpace = "pre-line";
+  sum.textContent = files.map((f, i) => `${f.name} → ${g[i].subject || "subject nahi"} · ${g[i].type}`).join("\n");
+}
+uFile.onchange = preview;
+[uUni, uBr, uYr, uSub, uTy].forEach((s) => s.addEventListener("change", () => setTimeout(preview, 300)));
+
 const upBtn = h("button", { class: "btn", style: "margin-top:16px", onclick: async () => {
   const subject = uSub.value, files = [...uFile.files];
   if (!subject) return toast("Adhi subject nivda"); if (!files.length) return toast("File nivda");
   upBtn.disabled = true; let ok = 0, bran = 0; const fail = [];
   const t = +uTier.value || 0, meta = { university: uUni.value, branch: uBr.value, year: uYr.value, type: uTy.value, subject, semester: +uSem.value || null, tier: t, is_free: !t };
+  const auto = await guesses(files);
   const folder = `campusbase/${uUni.value}/${uBr.value}/${uYr.value}`.replace(/[^a-zA-Z0-9/_-]/g, "_");
 
   for (let i = 0; i < files.length; i++) {
@@ -103,7 +123,7 @@ const upBtn = h("button", { class: "btn", style: "margin-top:16px", onclick: asy
         fileUrl = pub.publicUrl;
       }
 
-      const { error } = await sb.from("resources").insert({ ...meta, title: f.name.replace(/\.[^.]+$/, ""), file_path: filePath, file_url: fileUrl });
+      const { error } = await sb.from("resources").insert({ ...meta, ...auto[i], title: f.name.replace(/\.[^.]+$/, ""), file_path: filePath, file_url: fileUrl });
       if (error) throw new Error(error.message);
       ok++;
     } catch (err) {

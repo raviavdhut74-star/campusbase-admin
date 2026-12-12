@@ -13,7 +13,7 @@ const boxes = C.br.map((b) => h("input", { type: "checkbox", value: b }));
 boxes[C.br.indexOf("Computer")].checked = true;
 const picked = () => boxes.filter((x) => x.checked).map((x) => x.value);
 const names = h("textarea", { rows: 5, placeholder: "Ek oliwar ek subject" });
-const list = h("ul", { class: "list" });
+const list = h("ul", { class: "list" }), report = h("p", { class: "hint" });
 
 function semOpts() {
   const n = C.yr.indexOf(yr.value) * 2 + 1;
@@ -27,8 +27,14 @@ async function load() {
   if (my !== token) return;
   if (error) return toast(error.message);
   const rows = data.filter((r) => !r.semester || r.semester === +sem.value);
+  const res = await sb.from("resources").select("subject,branch").eq("university", uni.value).eq("year", yr.value).in("branch", br);
+  if (my !== token) return;
+  if (res.error) return toast(res.error.message);
+  const count = (r) => res.data.filter((f) => f.branch === r.branch && (f.subject || "").toLowerCase() === r.name.toLowerCase()).length;
+  const empty = rows.filter((r) => !count(r)).length;
+  report.textContent = rows.length ? `${rows.length} paiki ${empty} subject madhe ajun ekahi file nahi.` : "";
   list.replaceChildren(...(rows.length ? rows.map((r) => h("li", null,
-    h("div", null, r.name, h("small", null, r.branch + (r.semester ? "" : " · semester nahi"))),
+    h("div", null, r.name, h("small", null, r.branch + (r.semester ? "" : " · semester nahi") + (count(r) ? ` · ${count(r)} file` : " · ⚠️ file nahi"))),
     h("button", { class: "btn danger sm", onclick: async () => {
       if (!confirm(`"${r.name}" (${r.branch}) delete karaycha?`)) return;
       const { error: e } = await sb.from("subjects").delete().eq("id", r.id);
@@ -130,7 +136,7 @@ view.append(
     h("div", { style: "display:flex;flex-wrap:wrap;gap:8px 18px;margin-bottom:12px" }, boxes.map((x) => h("label", { style: "display:flex;gap:6px;align-items:center;width:auto;margin:0" }, x, x.value))),
     h("label", null, "Curriculum table che photo"), photo, status,
     h("label", null, "Subjects"), names, add),
-  h("div", { class: "panel" }, h("h2", null, "Aadhiche subjects"), list));
+  h("div", { class: "panel" }, h("h2", null, "Aadhiche subjects"), report, list));
 boxes.forEach((x) => (x.style.width = "auto"));
 load();
 </script>
