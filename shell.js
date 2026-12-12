@@ -109,7 +109,7 @@ export function bgCanvas() {
 // ---------- page boot: guard + sidebar ----------
 const NAV = [
   ["dashboard", "Dashboard", "dash"], ["queries", "Query Box", "inbox"], ["command", "AI Command", "term"], ["whatsapp", "Automation", "wa"],
-  ["payments", "Payments", "card"], ["students", "Students", "users"], ["upload", "Files", "up"], ["settings", "Settings", "cog"],
+  ["payments", "Payments", "card"], ["students", "Students", "users"], ["subjects", "Subjects", "tool"], ["upload", "Files", "up"], ["settings", "Settings", "cog"],
 ];
 
 /** Call first on every page. Returns the <main> element to render into. */
